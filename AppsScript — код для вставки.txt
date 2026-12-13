@@ -1,0 +1,519 @@
+function doGet(e) {
+  var WEEKLY_SHEET = 'Недельный отчёт по трафику';
+  var MONTHLY_SHEET = 'Месячный 2026';
+  var MONTHLY_YEAR = 2026;
+  var res = { weekly: [], monthly: [], errors: [] };
+
+  try {
+    res.weekly = readWeekly(WEEKLY_SHEET);
+  } catch (err) {
+    res.errors.push('Недельный лист: ' + err.message);
+  }
+
+  try {
+    res.monthly = readMonthly(MONTHLY_SHEET, MONTHLY_YEAR);
+  } catch (err) {
+    res.errors.push('Месячный лист: ' + err.message);
+  }
+
+  res.count = res.weekly.length;
+  res.countMonthly = res.monthly.length;
+  res.sheet = WEEKLY_SHEET;
+  res.sheetMonthly = MONTHLY_SHEET;
+
+  return out(res);
+}
+
+function readWeekly(name) {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  if (!sh) throw new Error('Лист не найден: ' + name);
+
+  var values = sh.getDataRange().getValues();
+  var rows = [];
+
+  for (var i = 1; i < values.length; i++) {
+    var r = values[i];
+    if (!r[0] || !r[2]) continue;
+
+    rows.push({
+      period: iso(r[0]),
+      end: iso(r[1]),
+      dir: str(r[2]),
+      src: str(r[3]),
+      page: str(r[4]),
+      spend: num(r[5]),
+      leads: num(r[6]),
+      kl: num(r[8]),
+      inwork: num(r[9]),
+      badlead: num(r[10]),
+      spam: num(r[11]),
+      existing: num(r[13]),
+      deals_created: num(r[17]),
+      pipeline: num(r[18]),
+      deals_lost: num(r[19]),
+      revenue_lost: num(r[20]),
+      deals_won: num(r[21]),
+      revenue_won: num(r[22])
+    });
+  }
+
+  return rows;
+}
+
+function readMonthly(name, year) {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  if (!sh) throw new Error('Лист не найден: ' + name);
+
+  var values = sh.getDataRange().getValues();
+  var start = -1;
+
+  for (var i = 0; i < values.length && i < 40; i++) {
+    if (String(values[i][1]).trim() === 'Месяц') {
+      start = i + 1;
+      break;
+    }
+  }
+
+  if (start < 0) {
+    throw new Error('Не найдена строка заголовков со словом «Месяц»');
+  }
+
+  var rows = [];
+
+  for (var j = start; j < values.length; j++) {
+    var r = values[j];
+    var mon = monthNo(r[1]);
+    var dir = str(r[2]);
+    if (!mon || !dir) continue;
+
+    rows.push({
+      period: year + '-' + (mon < 10 ? '0' + mon : String(mon)),
+      dir: dir,
+      src: str(r[3]),
+      page: str(r[4]),
+      spend: num(r[5]),
+      leads: num(r[6]),
+      kl: num(r[8]),
+      badlead: num(r[9]),
+      spam: num(r[10]),
+      existing: num(r[12]),
+      deals_created: num(r[16]),
+      pipeline: num(r[17]),
+      deals_lost: num(r[18]),
+      revenue_lost: num(r[19]),
+      deals_won: num(r[20]),
+      revenue_won: num(r[21])
+    });
+  }
+
+  return rows;
+}
+
+var MONTHS = [
+  'январь', 'февраль', 'март', 'апрель',
+  'май', 'июнь', 'июль', 'август',
+  'сентябрь', 'октябрь', 'ноябрь', 'декабрь'
+];
+
+function monthNo(value) {
+  if (value === null || value === undefined) return 0;
+
+  var text = String(value)
+    .replace(/\u00A0/g, ' ')
+    .trim()
+    .toLowerCase();
+
+  for (var i = 0; i < MONTHS.length; i++) {
+    if (text.indexOf(MONTHS[i]) === 0) return i + 1;
+  }
+
+  return 0;
+}
+
+function out(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function iso(value) {
+  if (value instanceof Date) {
+    return Utilities.formatDate(
+      value,
+      'Asia/Vladivostok',
+      'yyyy-MM-dd'
+    );
+  }
+
+  return value ? String(value).slice(0, 10) : null;
+}
+
+function num(value) {
+  if (value === '' || value === null || value === undefined) return 0;
+  if (typeof value === 'number') return value;
+
+  var text = String(value)
+    .replace(/\u00A0/g, '')
+    .replace(/\s/g, '')
+    .replace(',', '.');
+
+  var number = parseFloat(text);
+  return isNaN(number) ? 0 : number;
+}
+
+function str(value) {
+  if (value === null || value === undefined) return null;
+
+  var text = String(value)
+    .replace(/\u00A0/g, ' ')
+    .trim();
+
+  return text === '' || text === '-' || text === '—' ? null : text;
+}
+
+var NOTES_SHEET_NAME = 'Заметки дашборда';
+
+var NOTES_HEADERS = [
+  'id', 'createdAt', 'updatedAt', 'period', 'level',
+  'chartId', 'chartTitle', 'seriesLabel', 'value',
+  'snapshotJson', 'filterJson', 'text'
+];
+
+function doPost(e) {
+  var request = {};
+
+  try {
+    var raw = e && e.parameter && e.parameter.payload
+      ? e.parameter.payload
+      : (e && e.postData ? e.postData.contents : '{}');
+
+    request = JSON.parse(raw || '{}');
+    var requestId = String(request.requestId || '');
+
+    requireNotesAccess_(request.token);
+
+    var result;
+
+    switch (String(request.action || '')) {
+      case 'list':
+        var listLock = LockService.getScriptLock();
+        listLock.waitLock(10000);
+
+        try {
+          result = { notes: listDashboardNotes_() };
+        } finally {
+          listLock.releaseLock();
+        }
+        break;
+
+      case 'create':
+        result = { note: createDashboardNote_(request.note || {}) };
+        break;
+
+      case 'update':
+        result = { note: updateDashboardNote_(request.note || {}) };
+        break;
+
+      case 'delete':
+        result = { deleted: deleteDashboardNote_(request.id) };
+        break;
+
+      default:
+        throw new Error('Неизвестная операция заметок.');
+    }
+
+    return notesFrameResponse_({
+      channel: 'alfakpd-notes',
+      requestId: requestId,
+      ok: true,
+      result: result
+    });
+
+  } catch (err) {
+    return notesFrameResponse_({
+      channel: 'alfakpd-notes',
+      requestId: String(request.requestId || ''),
+      ok: false,
+      error: String(err && err.message ? err.message : err)
+    });
+  }
+}
+
+function requireNotesAccess_(provided) {
+  var expected = PropertiesService.getScriptProperties()
+    .getProperty('NOTES_ACCESS_KEY');
+
+  if (!expected) {
+    throw new Error('Не настроен ключ NOTES_ACCESS_KEY в свойствах скрипта.');
+  }
+
+  if (!provided || String(provided) !== expected) {
+    throw new Error('Неверный код доступа к заметкам.');
+  }
+}
+
+function getNotesSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName(NOTES_SHEET_NAME);
+
+  if (!sh) {
+    sh = ss.insertSheet(NOTES_SHEET_NAME);
+
+    sh.getRange(1, 1, 1, NOTES_HEADERS.length)
+      .setValues([NOTES_HEADERS]);
+
+    sh.setFrozenRows(1);
+
+    sh.getRange(1, 1, 1, NOTES_HEADERS.length)
+      .setFontWeight('bold')
+      .setBackground('#e8efc5');
+
+    sh.setColumnWidth(1, 230);
+    sh.setColumnWidth(2, 175);
+    sh.setColumnWidth(3, 175);
+    sh.setColumnWidth(12, 420);
+
+  } else {
+    var existing = sh.getRange(1, 1, 1, NOTES_HEADERS.length)
+      .getValues()[0];
+
+    var different = existing.some(function(value, index) {
+      return String(value) !== NOTES_HEADERS[index];
+    });
+
+    if (different) {
+      throw new Error(
+        'Лист «' + NOTES_SHEET_NAME +
+        '» уже существует, но его структура отличается.'
+      );
+    }
+  }
+
+  return sh;
+}
+
+function listDashboardNotes_() {
+  var sh = getNotesSheet_();
+  var last = sh.getLastRow();
+  if (last < 2) return [];
+
+  var values = sh.getRange(2, 1, last - 1, NOTES_HEADERS.length)
+    .getValues();
+
+  var notes = values.filter(function(row) {
+    return row[0];
+  }).map(function(row) {
+    return {
+      id: String(row[0]),
+      createdAt: String(row[1] || ''),
+      updatedAt: String(row[2] || ''),
+      period: String(row[3] || ''),
+      level: String(row[4] || ''),
+      chartId: String(row[5] || ''),
+      chartTitle: String(row[6] || ''),
+      seriesLabel: String(row[7] || ''),
+      value: row[8] === '' ? null : row[8],
+      snapshotJson: String(row[9] || '{}'),
+      filterJson: String(row[10] || '{}'),
+      text: String(row[11] || '')
+    };
+  });
+
+  notes.sort(function(a, b) {
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+
+  return notes;
+}
+
+function createDashboardNote_(note) {
+  var text = cleanNoteText_(note.text);
+  if (!text) throw new Error('Напишите текст заметки.');
+
+  var period = String(note.period || '').trim();
+  var level = String(note.level || '').trim();
+
+  var periodPattern = level === 'weekly'
+    ? /^\d{4}-\d{2}-\d{2}$/
+    : /^\d{4}-\d{2}$/;
+
+  if (!periodPattern.test(period)) {
+    throw new Error('Некорректный период заметки.');
+  }
+
+  if (level !== 'weekly' && level !== 'monthly') {
+    throw new Error('Неизвестный тип периода.');
+  }
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    var sh = getNotesSheet_();
+    var now = new Date().toISOString();
+    var id = Utilities.getUuid();
+
+    var value = (
+      note.value === null ||
+      note.value === undefined ||
+      note.value === ''
+    ) ? '' : Number(note.value);
+
+    if (value !== '' && !isFinite(value)) value = '';
+
+    var snapshot = safeJsonString_(note.snapshot, 10000);
+    var filters = safeJsonString_(note.filters, 5000);
+
+    var row = [
+      id, now, '', period, level,
+      cleanShort_(note.chartId, 100),
+      cleanShort_(note.chartTitle, 250),
+      cleanShort_(note.seriesLabel, 250),
+      value, snapshot, filters, text
+    ];
+
+    sh.appendRow(row.map(noteCell_));
+
+    return {
+      id: id,
+      createdAt: now,
+      updatedAt: '',
+      period: period,
+      level: level,
+      chartId: row[5],
+      chartTitle: row[6],
+      seriesLabel: row[7],
+      value: value === '' ? null : value,
+      snapshotJson: snapshot,
+      filterJson: filters,
+      text: text
+    };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateDashboardNote_(note) {
+  var id = String(note.id || '').trim();
+  if (!id) throw new Error('Не указан ID заметки.');
+
+  var text = cleanNoteText_(note.text);
+  if (!text) throw new Error('Текст заметки не может быть пустым.');
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    var sh = getNotesSheet_();
+    var row = findNoteRow_(sh, id);
+
+    if (!row) {
+      throw new Error('Заметка уже удалена или не найдена.');
+    }
+
+    var now = new Date().toISOString();
+
+    sh.getRange(row, 3).setValue(now);
+    sh.getRange(row, 12).setValue(noteCell_(text));
+
+    var values = sh.getRange(row, 1, 1, NOTES_HEADERS.length)
+      .getValues()[0];
+
+    values[2] = now;
+    values[11] = text;
+
+    return {
+      id: String(values[0]),
+      createdAt: String(values[1] || ''),
+      updatedAt: now,
+      period: String(values[3] || ''),
+      level: String(values[4] || ''),
+      chartId: String(values[5] || ''),
+      chartTitle: String(values[6] || ''),
+      seriesLabel: String(values[7] || ''),
+      value: values[8] === '' ? null : values[8],
+      snapshotJson: String(values[9] || '{}'),
+      filterJson: String(values[10] || '{}'),
+      text: text
+    };
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteDashboardNote_(id) {
+  id = String(id || '').trim();
+  if (!id) throw new Error('Не указан ID заметки.');
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    var sh = getNotesSheet_();
+    var row = findNoteRow_(sh, id);
+
+    if (!row) {
+      throw new Error('Заметка уже удалена или не найдена.');
+    }
+
+    sh.deleteRow(row);
+    return true;
+
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function findNoteRow_(sh, id) {
+  var last = sh.getLastRow();
+  if (last < 2) return 0;
+
+  var ids = sh.getRange(2, 1, last - 1, 1).getValues();
+
+  for (var i = 0; i < ids.length; i++) {
+    if (String(ids[i][0]) === id) return i + 2;
+  }
+
+  return 0;
+}
+
+function cleanNoteText_(value) {
+  var text = String(value || '').trim();
+
+  if (text.length > 10000) {
+    throw new Error('Заметка слишком длинная: максимум 10 000 символов.');
+  }
+
+  return text;
+}
+
+function cleanShort_(value, max) {
+  return String(value || '').trim().slice(0, max || 250);
+}
+
+function safeJsonString_(value, max) {
+  var text;
+
+  try {
+    text = JSON.stringify(value === undefined ? {} : value);
+  } catch (err) {
+    text = '{}';
+  }
+
+  if (text.length > max) {
+    throw new Error('Слишком большой контекст заметки.');
+  }
+
+  return text;
+}
+
+function notesFrameResponse_(data) {
+  return out(data);
+}
+
+function noteCell_(value) {
+  return typeof value === 'string' && /^[=+@-]/.test(value)
+    ? "'" + value
+    : value;
+}
