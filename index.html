@@ -384,6 +384,10 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
 
 
 .archive-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}.archive-filters .fld{flex:1 1 190px;min-width:0}.archive-filters input,.archive-filters select{width:100%;min-width:0}.archive-entry{margin-top:16px}.archive-entry h3{font-size:16px}.archive-entry .sub{font-size:14px}.notes-in .note-entry-scope,.notes-in .note-entry-date{font-size:12px}.notes-in .note-entry-actions .btn{font-size:12px}.notes-in .notes-metric{font-size:12px}.notes-in .note-entry-text{font-size:14px}
+
+.data-sync{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 0 0;padding:12px 16px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);font-size:14px;color:var(--mid)}.data-sync.sync-error{border-color:var(--amber);color:var(--fg)}.data-sync .btn{flex:none}.meeting-in{max-width:1080px}.meeting-text,.meeting-preview-row textarea{width:100%;margin:8px 0 12px;min-height:100px;background:var(--bg);color:var(--fg);border:1px solid var(--line2);border-radius:var(--r-sm);padding:12px;font:14px/1.6 var(--sans);resize:vertical}.meeting-text{min-height:210px}.meeting-import-toolbar,.meeting-import-footer{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:12px 0}.meeting-import-toolbar label,.meeting-preview-row label{font-size:14px;color:var(--mid)}.meeting-import-footer{border-top:1px solid var(--line);padding-top:16px;position:sticky;bottom:-20px;background:var(--panel);padding-bottom:10px}.meeting-import-footer .sub{flex:1;min-width:220px}.meeting-preview-row{padding:16px;margin:12px 0;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--bg)}.meeting-preview-row textarea{background:var(--panel)}.meeting-tags{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 12px}.meeting-tags span{font-size:12px;color:var(--acc);padding:4px 8px;border:1px solid var(--line);border-radius:6px}.archive-group-title{margin:24px 0 10px;font-size:17px}.archive-group-title span{font:12px var(--mono);color:var(--dim)}.meeting-source{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.meeting-source summary{cursor:pointer;color:var(--acc);font-size:14px;margin-bottom:12px}.import-error{color:var(--red)!important}.notes-head .notes-actions{flex-wrap:wrap}.meeting-in input,.meeting-in select{font-size:14px}.meeting-in .sub{font-size:14px}.meeting-preview-row .note.warn{margin-top:12px}.meeting-preview-row .note.warn label{display:block;margin-top:8px}
+@media(max-width:640px){.data-sync{align-items:flex-start;flex-direction:column}.meeting-in{padding:15px}.notes-head{flex-wrap:wrap}.meeting-import-footer{bottom:-15px}.meeting-preview-row{padding:12px}.notes-actions{flex-wrap:wrap}.meeting-in .notes-head h3{font-size:18px}}
+
 </style>
 </head>
 <body>
@@ -408,6 +412,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     </nav>
   </div>
 </header>
+<div class="wrap"><div id="dataSync" class="data-sync" aria-live="polite"></div></div>
 
 <div class="wrap">
   <div class="filters" id="filters">
@@ -686,6 +691,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
   </footer>
 </div>
 
+<div class="modal hide" id="meetingModal" role="dialog" aria-modal="true" aria-labelledby="meetingTitle"><div class="modal-in meeting-in" id="meetingBody"></div></div>
 <!-- Заметки к выбранной точке графика -->
 <div class="modal hide" id="notesModal" role="dialog" aria-modal="true" aria-labelledby="notesTitle">
   <div class="modal-in notes-in">
@@ -2428,7 +2434,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     ACTIVE_NOTE_POINT = point;
     NOTE_EDIT_ID = null;
     $('notesTitle').textContent = 'Заметки · ' + (point.periodLabel || point.period);
-    $('notesSubtitle').textContent = (point.chartTitle || 'График') + ' · ' + (point.seriesLabel || 'Показатель');
+    $('notesSubtitle').textContent = (point.chartTitle || 'График') + ' · ' + (point.seriesLabel || 'Показатель') + (point.snapshot && point.snapshot.kind === 'meeting' ? ' · Изменение полного текста не изменяет ранее распределённые пункты.' : '');
     $('notesPointInfo').innerHTML = `
       <div class="notes-point-title">${esc(point.seriesLabel || 'Показатель')}: ${esc(noteValueText(point))}</div>
       <div class="notes-metrics">${noteSnapshotHtml(point.snapshot)}</div>
@@ -2642,19 +2648,13 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
   }
 
   async function notesDelete(id) {
-    const note = NOTES_CACHE.find(n => n.id === id);
-    if (!note || !confirm('Удалить эту заметку? Действие нельзя отменить.')) return;
-    try {
-      await notesRequest({ action: 'delete', id: id });
-      NOTES_CACHE = NOTES_CACHE.filter(n => n.id !== id);
-      if (NOTE_EDIT_ID === id) notesCancelEdit();
-      await notesRefreshCache(true);
-      renderNotesList();
-      if (S.view === 'notes') renderNotesPage();
-      toast('Заметка удалена из Google Таблицы.');
-    } catch (err) {
-      toast('Не удалось удалить заметку: ' + err.message, true);
-    }
+    const note=NOTES_CACHE.find(n=>n.id===id);if(!note||MI.busy)return;
+    const children=isMeeting(note)?NOTES_CACHE.filter(n=>isMeetingPart(n)&&meetingSnapshot(n).parentNoteId===id):[];
+    if(!confirm(children.length?'Удалить полный текст планёрки и '+children.length+' связанных пунктов? Действие нельзя отменить.':'Удалить эту заметку? Действие нельзя отменить.'))return;
+    try{
+      for(const row of children.concat([note])){await notesRequest({action:'delete',id:row.id});NOTES_CACHE=NOTES_CACHE.filter(n=>n.id!==row.id);}
+      if(NOTE_EDIT_ID===id)notesCancelEdit();await notesRefreshCache(true);renderNotesList();if(S.view==='notes')renderNotesPage();toast('Заметка'+(children.length?' и связанные пункты':'')+' удалена из Google Таблицы.');
+    }catch(err){await notesRefreshCache(true);renderNotesList();if(S.view==='notes')renderNotesPage();toast('Не удалось завершить удаление: '+err.message,true);}
   }
 
   function bindNotes() {
@@ -2669,7 +2669,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
 
 
   // Archive has independent filters: includes notes for periods no longer in the report.
-  const NA = {level:'all', period:'', from:'', to:'', dir:'', src:'', page:'', metric:'', q:'', sort:'period'};
+  const NA = {level:'all', period:'', from:'', to:'', dir:'', src:'', page:'', metric:'', q:'', keyword:'', kind:'all', group:'period', sort:'period'};
   let NOTES_ERROR = '';
   function noteJson(value) { try { return JSON.parse(value || '{}') || {}; } catch (_) { return {}; } }
   function noteScopeKey(f) {
@@ -2699,59 +2699,277 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     try { await notesRefreshCache(false); } catch (e) { notesAuthFailed(e); }
     if (S.view === 'notes') renderNotesPage();
   }
-  function renderNotesPage() {
-    const host = $('notesPage');
-    if (!S.gsUrl) {
-      host.innerHTML = '<div class="note warn">Для заметок подключите Google Таблицу.</div><button class="btn solid" id="naSetup">Открыть настройки подключения</button>';
-      $('naSetup').onclick = () => {S.view='gs';render();}; return;
-    }
-    if (!NOTES_ACCESS) {
-      host.innerHTML = `<div class="card"><h3>Заметки команды</h3><p class="sub">Введите код доступа из свойства NOTES_ACCESS_KEY в Apps Script.</p><div class="notes-auth-row"><input id="naPin" type="password" aria-label="Код доступа" autocomplete="current-password"><button class="btn solid" id="naConnect">Подключить заметки</button></div><p class="sub" role="status">${esc(NOTES_ERROR)}</p></div>`;
-      $('naConnect').onclick = async () => {
-        $('notesPin').value=$('naPin').value; $('naConnect').disabled=true;
-        await notesConnect();
-      };
-      $('naPin').onkeydown = e => {if(e.key==='Enter') $('naConnect').click();}; return;
-    }
-    const filters = n => noteJson(n.filterJson);
-    const dimensionValues = (n,k) => {
-      const f=filters(n), snap=noteJson(n.snapshotJson);
-      const values=(f[k] || []).slice();
-      if (snap.item && snap.filterKey===k && !values.includes(snap.item)) values.push(snap.item);
-      return values;
+  // Meeting imports use the existing notes API and sheet columns.
+  const MI={open:false,text:'',title:'',date:'',level:'monthly',period:'',rows:[],parsed:false,distribute:true,busy:false,id:'',rootId:'',saved:0,status:'',error:'',group:'period'};
+  function clientToday(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Vladivostok',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
+  function wordText(s){return String(s||'').toLowerCase().replace(/ё/g,'е').replace(/[^a-zа-я0-9]+/g,' ').trim().replace(/\s+/g,' ');}
+  function hasWords(text,term){const a=wordText(text),b=wordText(term);return !!b&&(' '+a+' ').includes(' '+b+' ');}
+  function meetingVocabulary(){
+    const rows=[...(D.weekly||[]),...(D.monthly||[])],unique=k=>[...new Set(rows.map(r=>r[k]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
+    const dirs=unique('dir'),srcs=unique('src');
+    const aliases={
+      directions:{'Техника':['технике','техники','спецтехника','tehnikacn'],'Запчасти':['запчастей','запчастям'],'Логистика':['логистике','логистики'],'ИЗКР':['из китая в россию','изкитаявроссию'],'СОБР':['бетонные заводы','бетонный завод'],'BAW':['бау']},
+      sources:{'Авито':['avito'],'Яндекс Директ':['директ','yandex direct','яндекс директ'],'SEO':['сео','органический поиск'],'Дром':['drom'],'2 ГИС':['2гис','2gis'],'Telegram':['телеграм','телеграмм']}
     };
-    const select = (id,label,items,value) => `<label class="fld"><span class="lbl">${label}</span><select id="${id}"><option value="">Все</option>${items.map(v=>`<option value="${esc(v)}"${v===value?' selected':''}>${esc(v)}</option>`).join('')}</select></label>`;
-    const opts = k => [...new Set(NOTES_CACHE.flatMap(n=>dimensionValues(n,k)))].sort((a,b)=>a.localeCompare(b,'ru'));
-    const rows = NOTES_CACHE.filter(n => {
-      const f=filters(n), range=n.chartId==='s2', end=range?(f.to || n.period):n.period, start=range?(f.from || n.period):n.period;
-      return (!NA.period || NA.period===n.level+'|'+n.period) && (NA.level==='all' || n.level===NA.level) && (!NA.from || String(end).slice(0,7)>=NA.from) && (!NA.to || String(start).slice(0,7)<=NA.to) &&
-        (!NA.dir || dimensionValues(n,'directions').includes(NA.dir)) && (!NA.src || dimensionValues(n,'sources').includes(NA.src)) &&
-        (!NA.page || dimensionValues(n,'pages').includes(NA.page)) && (!NA.metric || n.seriesLabel===NA.metric) &&
-        (!NA.q || [n.text,n.chartTitle,n.seriesLabel,n.period,noteFilterLabel(n)].join(' ').toLowerCase().includes(NA.q.toLowerCase()));
-    }).sort((a,b)=>NA.sort==='created' ? String(b.createdAt).localeCompare(String(a.createdAt)) : String(b.period).localeCompare(String(a.period)) || String(b.createdAt).localeCompare(String(a.createdAt)));
-    host.innerHTML = `<div class="card"><div class="notes-head"><div><h3>Журнал заметок</h3><p class="sub">История решений и изменений. Период относится к показателям; дата создания указана отдельно. Общие заметки по всем направлениям не относятся к одному выбранному направлению.</p></div><button class="btn" id="naRefresh">Обновить</button></div>
-      ${NOTES_ERROR?`<div class="note warn" role="status">${esc(NOTES_ERROR)}</div>`:''}
+    function detect(text,values,map){
+      let hits=values.filter(v=>hasWords(text,v));
+      hits=hits.filter(v=>!hits.some(long=>long!==v&&wordText(long).includes(wordText(v))&&hasWords(text,long)));
+      for(const [canonical,terms] of Object.entries(map))if(terms.some(t=>hasWords(text,t))){
+        const exact=values.find(v=>wordText(v)===wordText(canonical));
+        if(exact){if(!hits.some(v=>wordText(v).startsWith(wordText(canonical))))hits.push(exact);}
+        else if(!hits.length)hits.push(...values.filter(v=>wordText(v).startsWith(wordText(canonical))));
+      }
+      return [...new Set(hits)];
+    }
+    return {dirs,srcs,detectDirs:t=>detect(t,dirs,aliases.directions),detectSrcs:t=>detect(t,srcs,aliases.sources)};
+  }
+  const MEETING_METRICS=[['CAC',['cac','сас','стоимость привлечения']],['CPQL',['cpql','стоимость квал лида']],['CPL',['cpl','стоимость лида']],['Расход',['расход','расходы','бюджет','бюджета']],['Квал-лиды',['квал','квалы','квал лиды','квалифицированные лиды']],['Лиды',['лиды','лидов','лидам']],['Выигранные сделки',['выигранные сделки','успешные сделки','продажи']],['Конверсия',['конверсия','конверсии','cr']],['Выручка',['выручка','выручки']],['Спам',['спам','спама']]];
+  function meetingKeywords(text,dirs,srcs){
+    const metrics=MEETING_METRICS.filter(([,a])=>a.some(x=>hasWords(text,x))).map(([k])=>k);
+    const other=[['Гипотеза',['гипотеза','гипотезу','тест','тестируем','протестировать']],['Задача',['сделать','договорились','запустить','подготовить']],['Срок',['до','дедлайн','срок']],['Ответственный',['ответственный','отвечает']]].filter(([,a])=>a.some(x=>hasWords(text,x))).map(([k])=>k);
+    return {metrics,keywords:[...new Set([...dirs,...srcs,...metrics,...other])].slice(0,16)};
+  }
+  function validISODate(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+'T00:00:00Z');return Number.isFinite(+d)&&d.toISOString().slice(0,10)===s;}
+  function meetingMonday(s){if(!validISODate(s))return '';const d=new Date(s+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.toISOString().slice(0,10);}
+  function meetingPeriod(text,level,fallback){
+    // Due dates belong to tasks; they must not silently change the report period.
+    text=String(text).replace(/(?:до|к|дедлайн|срок(?:ом)?)\s+(?:20\d{2}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}(?:\.20\d{2})?)/gi,'');
+    let match=String(text).match(/\b(20\d{2})-(0[1-9]|1[0-2])(?:-(0[1-9]|[12]\d|3[01]))?\b/),date='';
+    if(match){if(match[3])date=match[1]+'-'+match[2]+'-'+match[3];else if(level==='monthly')return {period:match[1]+'-'+match[2],explicit:true};else return {period:fallback,warning:'В тексте указан месяц: уточните неделю.'};}
+    if(!date){match=String(text).match(/\b(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])(?:\.(20\d{2}))?\b/);if(match)date=(match[3]||String(fallback).slice(0,4))+'-'+match[2].padStart(2,'0')+'-'+match[1].padStart(2,'0');}
+    if(date){if(!validISODate(date))return {period:fallback,warning:'В тексте некорректная дата.'};return {period:level==='monthly'?date.slice(0,7):meetingMonday(date),explicit:true};}
+    const stems=['январ','феврал','март','апрел','ма[йяе]','июн','июл','август','сентябр','октябр','ноябр','декабр'];
+    const months=stems.map((stem,i)=>new RegExp('(?:^|[^а-яё])'+stem+'[а-яё]*(?:[^а-яё]|$)','i').test(text)?i+1:0).filter(Boolean);
+    if(months.length>1)return {period:fallback,warning:'Упомянуто несколько месяцев: уточните период.'};
+    if(months.length){if(level==='weekly')return {period:fallback,warning:'Упомянут месяц: уточните неделю.'};const year=(String(text).match(/\b20\d{2}\b/)||[String(fallback).slice(0,4)])[0];return {period:year+'-'+String(months[0]).padStart(2,'0'),explicit:true};}
+    if(/(следующ|прошл|предыдущ|текущ)[а-яё]*\s+(месяц|недел)/i.test(text))return {period:fallback,warning:'Относительный период: проверьте выбранную дату.'};
+    return {period:fallback};
+  }
+  function parseMeeting(text,level,period){
+    const vocab=meetingVocabulary(),rows=[];let context={dirs:[],srcs:[],period},buffer=[];
+    function flush(){if(!buffer.length)return;const body=buffer.join('\n').trim();buffer=[];if(!body)return;
+      const directDirs=vocab.detectDirs(body),directSrcs=vocab.detectSrcs(body);
+      const dirs=directDirs.length?directDirs:context.dirs,srcs=directSrcs.length?directSrcs:(directDirs.length?[]:context.srcs);
+      const when=meetingPeriod(body,level,context.period),warnings=[];
+      if(dirs.length>1)warnings.push('Несколько направлений — выберите одно или разделите пункт.');
+      if(srcs.length>1)warnings.push('Несколько источников — выберите один или разделите пункт.');
+      if(when.warning)warnings.push(when.warning);
+      const kw=meetingKeywords(body,dirs,srcs);
+      rows.push({text:body,dir:dirs.length===1?dirs[0]:'',src:srcs.length===1?srcs[0]:'',level,period:when.period,keywords:kw.keywords.join(', '),metrics:kw.metrics,warning:warnings.join(' '),reviewed:!warnings.length,include:true});
+    }
+    for(const raw of String(text).split(/\r?\n/)){
+      const line=raw.trim();if(!line){flush();continue;}
+      const clean=line.replace(/^\s*(?:#{1,6}\s*|[-*•]\s*)/,'').replace(/\*\*/g,'').trim();
+      const dirs=vocab.detectDirs(clean),srcs=vocab.detectSrcs(clean),when=meetingPeriod(clean,level,context.period);
+      const heading=clean.length<110&&(/[:：]$/.test(clean)||/^#{1,6}\s/.test(line)||/^\*\*[^*]+\*\*:?$/.test(line));
+      if(heading){flush();context={dirs:dirs,srcs:srcs,period:when.explicit?when.period:context.period};if(!dirs.length&&!srcs.length&&!when.explicit&&!/общ|итог|планёр|планер|задач|следующ|договорён/i.test(clean))buffer.push(line);continue;}
+      if(/^\s*(?:[-*•]|\d+[.)])\s+/.test(line))flush();
+      buffer.push(line);
+    }
+    flush();
+    return rows;
+  }
+  function meetingHash(value){let h=2166136261;for(const c of String(value)){h^=c.charCodeAt(0);h=Math.imul(h,16777619);}return (h>>>0).toString(36);}
+  function meetingSnapshot(n){return noteJson(n.snapshotJson);}
+  function isMeeting(n){return meetingSnapshot(n).kind==='meeting';}
+  function isMeetingPart(n){return meetingSnapshot(n).kind==='meeting-fragment';}
+  function noteKeywords(n){const k=meetingSnapshot(n).keywords;return Array.isArray(k)?k:[];}
+  function noteDimensionValues(n,key){const f=noteJson(n.filterJson),snap=meetingSnapshot(n),values=Array.isArray(f[key])?f[key].slice():[];if(snap.item&&snap.filterKey===key&&!values.includes(snap.item))values.push(snap.item);return values;}
+  function meetingRowsMatch(n){
+    const f=noteJson(n.filterJson),range=n.chartId==='s2',end=range?(f.to||n.period):n.period,start=range?(f.from||n.period):n.period;
+    return (!NA.period||NA.period===n.level+'|'+n.period)&&(NA.level==='all'||n.level===NA.level)&&(!NA.from||String(end).slice(0,7)>=NA.from)&&(!NA.to||String(start).slice(0,7)<=NA.to)&&(!NA.dir||noteDimensionValues(n,'directions').includes(NA.dir))&&(!NA.src||noteDimensionValues(n,'sources').includes(NA.src))&&(!NA.page||noteDimensionValues(n,'pages').includes(NA.page))&&(!NA.metric||n.seriesLabel===NA.metric||(meetingSnapshot(n).metrics||[]).includes(NA.metric))&&(!NA.keyword||noteKeywords(n).includes(NA.keyword))&&(!NA.q||[n.text,n.chartTitle,n.seriesLabel,n.period,noteFilterLabel(n),...noteKeywords(n)].join(' ').toLowerCase().includes(NA.q.toLowerCase()))&&(!NA.kind||NA.kind==='all'||(NA.kind==='meetings'?isMeeting(n):NA.kind==='fragments'?isMeetingPart(n):!isMeeting(n)&&!isMeetingPart(n)));
+  }
+  function archiveVisibleRows(){
+    const rows=NOTES_CACHE.filter(meetingRowsMatch),ids=new Set(rows.filter(isMeeting).map(n=>n.id));
+    const focused=NA.dir||NA.src||NA.page||NA.metric||NA.keyword||NA.q||NA.kind==='fragments'||NA.group==='dir'||NA.group==='src';
+    return rows.filter(n=>!isMeetingPart(n)||focused||!ids.has(meetingSnapshot(n).parentNoteId)).sort((a,b)=>NA.sort==='created'?String(b.createdAt).localeCompare(String(a.createdAt)):String(b.period).localeCompare(String(a.period))||String(b.createdAt).localeCompare(String(a.createdAt)));
+  }
+  function meetingSource(n){const snap=meetingSnapshot(n);return NOTES_CACHE.find(x=>x.id===snap.parentNoteId);}
+  function archiveGroupKey(n){if(NA.group==='dir')return noteDimensionValues(n,'directions').join(', ')||'Общие заметки';if(NA.group==='src')return noteDimensionValues(n,'sources').join(', ')||'Все источники';return C.periodLabel(n.period,n.level)+' · '+(n.level==='weekly'?'неделя':'месяц')+' '+n.period.slice(0,4);}
+  function archiveResultsHtml(rows){
+    if(!rows.length)return '<div class="notes-empty">Заметок в этом срезе нет. Измените фильтры или добавьте заметку / планёрку.</div>';
+    const groups=new Map();rows.forEach(n=>{const key=archiveGroupKey(n);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(n);});
+    return [...groups].map(([key,items])=>'<section class="archive-group"><h3 class="archive-group-title">'+esc(key)+' <span>'+items.length+'</span></h3>'+items.map(n=>{
+      const snap=meetingSnapshot(n),source=meetingSource(n),dirs=noteDimensionValues(n,'directions'),srcs=noteDimensionValues(n,'sources');
+      return `<article class="card archive-entry"><div class="notes-head"><div><h3>${esc(C.periodLabel(n.period,n.level))} · ${n.level==='weekly'?'Недельный':'Месячный'} отчёт</h3><p class="sub">${isMeeting(n)?'Полный текст планёрки':isMeetingPart(n)?'Пункт планёрки':'Заметка к графику'} · ${esc(n.chartTitle)} · <b>${esc(n.seriesLabel)}</b>${snap.meetingDate?' · встреча '+esc(snap.meetingDate):''}</p></div><button class="btn" data-archive-open="${esc(n.id)}">Открыть / изменить</button></div><div class="meeting-tags">${[...dirs,...srcs,...noteKeywords(n)].filter((v,i,a)=>a.indexOf(v)===i).map(k=>'<span>'+esc(k)+'</span>').join('')}</div><div class="note-entry-text">${esc(n.text)}</div>${source?'<details class="meeting-source"><summary>Полный текст этой планёрки</summary><div class="note-entry-text">'+esc(source.text)+'</div></details>':''}<p class="sub" style="margin-top:12px">${esc(noteFilterLabel(n))}</p><p class="sub">Создана: ${esc(noteDate(n.createdAt))}${n.updatedAt?' · Изменена: '+esc(noteDate(n.updatedAt)):''}</p></article>`;
+    }).join('')+'</section>').join('');
+  }
+
+  function openMeetingImport(){
+    if(MI.busy)return;
+    if(MI.done){Object.assign(MI,{text:'',title:'',rows:[],parsed:false,id:'',rootId:'',saved:0,status:'',error:'',done:false});}
+    if(!MI.date)MI.date=clientToday();
+    if(!MI.period){MI.level=S.level;MI.period=S.to||(MI.level==='monthly'?MI.date.slice(0,7):meetingMonday(MI.date));}
+    MI.open=true;renderMeetingImport();$('meetingModal').classList.remove('hide');
+  }
+  function closeMeetingImport(){if(MI.busy){toast('Дождитесь завершения записи пунктов.');return;}MI.open=false;$('meetingModal').classList.add('hide');}
+  function importFieldOptions(values,selected){return '<option value="">Общее / все</option>'+values.map(v=>'<option value="'+esc(v)+'"'+(v===selected?' selected':'')+'>'+esc(v)+'</option>').join('');}
+  function renderMeetingImport(){
+    const locked=MI.busy||MI.saved>0,disabled=locked?' disabled':'',vocab=meetingVocabulary();
+    $('meetingBody').innerHTML=`<div class="notes-head"><div><h3 id="meetingTitle">Планёрка: полный текст и отдельные пункты</h3><p class="sub">Вставьте выжимку своего ИИ-агента. Полный текст сохранится за выбранный период, пункты — с отдельными направлениями, источниками и ключевыми словами.</p></div><button class="ico" id="miClose" aria-label="Закрыть импорт"${MI.busy?' disabled':''}>✕</button></div>
+      <div class="archive-filters"><label class="fld"><span class="lbl">Название</span><input id="miTitle" maxlength="200" placeholder="Планёрка отдела маркетинга" value="${esc(MI.title)}"${disabled}></label><label class="fld"><span class="lbl">Дата планёрки</span><input id="miDate" type="date" value="${esc(MI.date)}"${disabled}></label><label class="fld"><span class="lbl">Разрез отчёта</span><select id="miLevel"${disabled}><option value="monthly">Месячный</option><option value="weekly">Недельный</option></select></label><label class="fld"><span class="lbl">${MI.level==='monthly'?'Месяц отчёта':'Дата в неделе отчёта'}</span><input id="miPeriod" type="${MI.level==='monthly'?'month':'date'}" value="${esc(MI.period)}"${disabled}></label></div>
+      <p class="sub" style="margin-top:12px">Дата встречи и период показателей могут отличаться. Даты и месяцы, явно указанные в тексте, будут предложены в разборе; для остальных пунктов используется выбранный период. Неделя начинается в понедельник.</p>
+      <label class="lbl" for="miText">Полный текст выжимки</label><textarea id="miText" class="meeting-text" rows="9" maxlength="10000" placeholder="Техника:\n- Авито: протестировать новые объявления, проверить CAC.\n\nЗапчасти:\n- Дром: увеличить бюджет в ноябре.\n\nОбщие итоги:\n- Согласовать план следующей встречи."${disabled}>${esc(MI.text)}</textarea>
+      <div class="meeting-import-toolbar"><span class="sub" id="miCount">${MI.text.length} / 10 000 символов</span><label><input id="miDistribute" type="checkbox"${MI.distribute?' checked':''}${disabled}> Создать отдельные пункты по тексту</label><button class="btn" id="miParse"${disabled}>Разобрать текст</button></div>
+      <p class="sub">Распознавание по названиям из отчётов и ключевым словам: например «Техника», «Авито / Avito», «Директ», CAC, CPL. Если в пункте несколько направлений или периодов, проверьте назначение. Разделяйте разные договорённости пустой строкой или маркером списка.</p>
+      <div id="miPreview">${MI.parsed?meetingPreviewHtml(vocab):'<div class="notes-empty">Нажмите «Разобрать текст». До нажатия «Сохранить» ничего не записывается.</div>'}</div>
+      <div class="meeting-import-footer"><div role="status" aria-live="polite" class="sub${MI.error?' import-error':''}" id="miStatus">${esc(MI.error||MI.status)}</div><button class="btn solid" id="miSave"${MI.busy||!MI.parsed||MI.done?' disabled':''}>${MI.busy?'Сохраняю…':MI.saved?'Продолжить сохранение':'Сохранить планёрку'}</button></div>`;
+    $('miLevel').value=MI.level;$('miClose').onclick=closeMeetingImport;
+    const invalidate=()=>{MI.parsed=false;MI.error='';$('miPreview').innerHTML='<div class="notes-empty">Текст или настройки изменились. Нажмите «Разобрать текст» заново.</div>';$('miSave').disabled=true;};
+    $('miText').oninput=()=>{MI.text=$('miText').value;$('miCount').textContent=MI.text.length+' / 10 000 символов';invalidate();};
+    $('miTitle').oninput=()=>{MI.title=$('miTitle').value;};
+    $('miDate').onchange=()=>{MI.date=$('miDate').value;invalidate();};
+    $('miPeriod').onchange=()=>{MI.period=$('miPeriod').value;invalidate();};
+    $('miLevel').onchange=()=>{MI.level=$('miLevel').value;MI.period=MI.level==='monthly'?MI.period.slice(0,7):meetingMonday(MI.period.length===7?MI.period+'-01':MI.period);MI.parsed=false;renderMeetingImport();};
+    $('miDistribute').onchange=()=>{MI.distribute=$('miDistribute').checked;invalidate();};
+    $('miParse').onclick=()=>{
+      MI.text=$('miText').value;MI.title=$('miTitle').value;MI.date=$('miDate').value;MI.period=$('miPeriod').value;MI.error='';
+      if(!MI.text.trim()||MI.text.length>10000){MI.error='Вставьте текст выжимки: от 1 до 10 000 символов.';renderMeetingImport();return;}
+      if(!validISODate(MI.date)||!meetingValidPeriod(MI.period,MI.level)){MI.error='Укажите дату планёрки и корректный период отчёта.';renderMeetingImport();return;}
+      if(MI.level==='weekly')MI.period=meetingMonday(MI.period);
+      MI.rows=MI.distribute?parseMeeting(MI.text,MI.level,MI.period):[];
+      if(MI.rows.length>30){MI.error='Получилось больше 30 пунктов. Сохраните только полный текст или разделите выжимку на несколько встреч.';MI.parsed=false;renderMeetingImport();return;}
+      MI.parsed=true;MI.status='Полный текст будет сохранён целиком. Проверьте назначение пунктов ниже.';renderMeetingImport();
+    };
+    els('[data-mi-row]', $('miPreview')).forEach(node=>{
+      const row=MI.rows[+node.dataset.miRow];
+      node.querySelector('[data-mi-text]').oninput=e=>{row.text=e.target.value;};
+      node.querySelector('[data-mi-dir]').onchange=e=>{row.dir=e.target.value;};
+      node.querySelector('[data-mi-src]').onchange=e=>{row.src=e.target.value;};
+      node.querySelector('[data-mi-period]').onchange=e=>{row.period=e.target.value;};
+      node.querySelector('[data-mi-keywords]').oninput=e=>{row.keywords=e.target.value;};
+      node.querySelector('[data-mi-include]').onchange=e=>{row.include=e.target.checked;};
+      const review=node.querySelector('[data-mi-reviewed]');if(review)review.onchange=e=>{row.reviewed=e.target.checked;};
+    });
+    $('miSave').onclick=saveMeetingImport;
+  }
+  function meetingValidPeriod(period,level){return level==='weekly'?validISODate(period):/^\d{4}-(0[1-9]|1[0-2])$/.test(period);}
+  function meetingPreviewHtml(vocab){
+    const disabled=MI.busy||MI.saved>0?' disabled':'';
+    return `<div class="note"><b>Исходный текст:</b> ${esc(C.periodLabel(MI.period,MI.level))}, встреча ${esc(MI.date)}. ${MI.distribute?'Отдельных пунктов: '+MI.rows.length+'.':'Сохранение без распределения.'} Без фильтров по направлению и источнику журнал покажет полный текст.</div>`+MI.rows.map((r,i)=>`<article class="meeting-preview-row" data-mi-row="${i}"><div class="notes-head"><h4>Пункт ${i+1}</h4><label><input type="checkbox" data-mi-include${r.include?' checked':''}${disabled}> Сохранить пункт</label></div><textarea rows="3" data-mi-text maxlength="10000" aria-label="Текст пункта ${i+1}"${disabled}>${esc(r.text)}</textarea><div class="archive-filters"><label class="fld"><span class="lbl">Направление</span><select data-mi-dir${disabled}>${importFieldOptions(vocab.dirs,r.dir)}</select></label><label class="fld"><span class="lbl">Источник</span><select data-mi-src${disabled}>${importFieldOptions(vocab.srcs,r.src)}</select></label><label class="fld"><span class="lbl">Период пункта</span><input data-mi-period type="${MI.level==='monthly'?'month':'date'}" value="${esc(r.period)}"${disabled}></label><label class="fld"><span class="lbl">Ключевые слова через запятую</span><input data-mi-keywords value="${esc(r.keywords)}" maxlength="300"${disabled}></label></div>${r.warning?'<div class="note warn">'+esc(r.warning)+' <label><input type="checkbox" data-mi-reviewed'+(r.reviewed?' checked':'')+disabled+'> Назначение проверено</label></div>':''}</article>`).join('');
+  }
+  async function saveMeetingImport(){
+    if(MI.busy||MI.done||!MI.parsed)return;
+    if(!NOTES_ACCESS){MI.error='Подключите заметки кодом доступа.';renderMeetingImport();return;}
+    if(!MI.text.trim()||MI.text.length>10000){MI.error='Полный текст должен содержать от 1 до 10 000 символов.';renderMeetingImport();return;}
+    const included=MI.rows.filter(r=>r.include);
+    if(included.some(r=>!r.text.trim()||!meetingValidPeriod(r.period,MI.level)||!r.reviewed)){MI.error='Проверьте текст, периоды и отмеченные спорные назначения включённых пунктов.';renderMeetingImport();return;}
+    MI.busy=true;MI.error='';MI.status='Проверяю сохранённые записи…';renderMeetingImport();
+    try{
+      await notesRefreshCache(false);
+      const same=NOTES_CACHE.find(n=>isMeeting(n)&&n.text.trim()===MI.text.trim()&&n.period===MI.period&&n.level===MI.level&&meetingSnapshot(n).meetingDate===MI.date);
+      if(same){MI.id=meetingSnapshot(same).importId;MI.rootId=same.id;}
+      if(!MI.id)MI.id='meeting-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);
+      const upsert=n=>{NOTES_CACHE=NOTES_CACHE.filter(x=>x.id!==n.id).concat([n]);};
+      const title=MI.title.trim()||'Планёрка отдела маркетинга · '+MI.date;
+      let root=NOTES_CACHE.find(n=>isMeeting(n)&&meetingSnapshot(n).importId===MI.id);
+      if(!root){
+        const result=await notesRequest({action:'create',note:{text:MI.text,period:MI.period,level:MI.level,chartId:'meeting',chartTitle:title,seriesLabel:'Планёрка',value:null,filters:{from:MI.period,to:MI.period,directions:[],sources:[],pages:[]},snapshot:{kind:'meeting',importId:MI.id,itemKey:'original',meetingDate:MI.date,keywords:['Планёрка'],plannedParts:included.length}}});
+        if(!result.note||!result.note.id)throw new Error('Сервис не подтвердил запись полного текста.');
+        root=result.note;upsert(root);
+      }
+      MI.rootId=root.id;MI.saved=1;MI.status='Полный текст сохранён. Пункты: 0 / '+included.length;renderMeetingImport();
+      for(let index=0;index<included.length;index++){
+        const r=included[index],period=MI.level==='weekly'?meetingMonday(r.period):r.period;
+        const itemKey='part-'+meetingHash(JSON.stringify([r.text,period,r.dir,r.src]));
+        const exists=NOTES_CACHE.find(n=>{const s=meetingSnapshot(n);return s.importId===MI.id&&s.itemKey===itemKey;});
+        if(!exists){
+          const keywords=[...new Set(r.keywords.split(',').map(x=>x.trim()).filter(Boolean))].slice(0,16);
+          const result=await notesRequest({action:'create',note:{text:r.text,period,level:MI.level,chartId:'meeting-fragment',chartTitle:title,seriesLabel:r.metrics.length===1?r.metrics[0]:'Договорённость',value:null,filters:{from:period,to:period,directions:r.dir?[r.dir]:[],sources:r.src?[r.src]:[],pages:[]},snapshot:{kind:'meeting-fragment',importId:MI.id,itemKey,parentNoteId:root.id,meetingDate:MI.date,keywords,metrics:r.metrics}}});
+          if(!result.note||!result.note.id)throw new Error('Сервис не подтвердил запись пункта '+(index+1)+'.');upsert(result.note);
+        }
+        MI.saved=index+2;MI.status='Полный текст сохранён. Пункты: '+(index+1)+' / '+included.length;renderMeetingImport();
+      }
+      MI.done=true;MI.status='Сохранено в Google Sheets: полный текст и '+included.length+' пунктов.';
+      Object.assign(NA,{level:MI.level,period:MI.level+'|'+MI.period,from:'',to:'',dir:'',src:'',page:'',metric:'',keyword:'',q:'',kind:'all',group:'period'});
+      if(S.view==='notes')renderNotesPage();toast('Планёрка сохранена в Google Sheets.');
+    }catch(err){
+      MI.error='Не удалось завершить сохранение: '+err.message+(MI.saved?' Уже записанный текст сохранён; нажмите «Продолжить сохранение».':' Повторная попытка проверит, не успела ли запись сохраниться.');
+      try{await notesRefreshCache(false);}catch(_){}
+      if(/код доступа|NOTES_ACCESS_KEY/i.test(err.message))notesAuthFailed(err);
+    }finally{MI.busy=false;renderMeetingImport();}
+  }
+  function bindMeetingImport(){
+    $('meetingModal').onclick=e=>{if(e.target===$('meetingModal'))closeMeetingImport();};
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&MI.open)closeMeetingImport();});
+  }
+
+  function renderNotesPage() {
+    const host=$('notesPage');
+    if(!S.gsUrl){host.innerHTML='<div class="note warn">Для заметок подключите Google Таблицу.</div><button class="btn solid" id="naSetup">Открыть настройки подключения</button>';$('naSetup').onclick=()=>{S.view='gs';render();};return;}
+    if(!NOTES_ACCESS){
+      host.innerHTML=`<div class="card"><h3>Заметки команды</h3><p class="sub">Введите код доступа из свойства NOTES_ACCESS_KEY в Apps Script.</p><div class="notes-auth-row"><input id="naPin" type="password" aria-label="Код доступа" autocomplete="current-password"><button class="btn solid" id="naConnect">Подключить заметки</button></div><p class="sub" role="status">${esc(NOTES_ERROR)}</p></div>`;
+      $('naConnect').onclick=async()=>{$('notesPin').value=$('naPin').value;$('naConnect').disabled=true;await notesConnect();};$('naPin').onkeydown=e=>{if(e.key==='Enter')$('naConnect').click();};return;
+    }
+    const select=(id,label,items,value)=>`<label class="fld"><span class="lbl">${label}</span><select id="${id}"><option value="">Все</option>${items.map(v=>`<option value="${esc(v)}"${v===value?' selected':''}>${esc(v)}</option>`).join('')}</select></label>`;
+    const opts=k=>[...new Set(NOTES_CACHE.flatMap(n=>noteDimensionValues(n,k)))].sort((a,b)=>a.localeCompare(b,'ru'));
+    const rows=archiveVisibleRows();
+    host.innerHTML=`<div class="card"><div class="notes-head"><div><h3>Журнал заметок</h3><p class="sub">Выберите период — увидите полные тексты планёрок. Фильтры по направлению, источнику и ключевым словам покажут соответствующие пункты.</p></div><div class="notes-actions"><button class="btn solid" id="naImport">Добавить планёрку / общий текст</button><button class="btn" id="naRefresh">Обновить</button></div></div>${NOTES_ERROR?`<div class="note warn" role="status">${esc(NOTES_ERROR)}</div>`:''}
       <div class="archive-filters"><label class="fld"><span class="lbl">Тип отчёта</span><select id="naLevel"><option value="all">Все отчёты</option><option value="monthly">Месячный отчёт</option><option value="weekly">Недельный отчёт</option></select></label>
-      <label class="fld"><span class="lbl">Конкретный период</span><select id="naPeriod"><option value="">Все периоды</option>${[...new Set(NOTES_CACHE.filter(n=>NA.level==='all'||n.level===NA.level).map(n=>n.level+'|'+n.period))].sort((a,b)=>b.split('|')[1].localeCompare(a.split('|')[1])).map(v=>{const [l,p]=v.split('|');return `<option value="${esc(v)}"${v===NA.period?' selected':''}>${l==='weekly'?'Неделя: ':'Месяц: '}${esc(C.periodLabel(p,l))}${l==='weekly'?' · '+p.slice(0,4):''}</option>`;}).join('')}</select></label>
+      <label class="fld"><span class="lbl">Конкретный период</span><select id="naPeriod"><option value="">Все периоды</option>${[...new Set(NOTES_CACHE.filter(n=>NA.level==='all'||n.level===NA.level).map(n=>n.level+'|'+n.period))].sort((a,b)=>b.split('|')[1].localeCompare(a.split('|')[1])).map(v=>{const[l,p]=v.split('|');return `<option value="${esc(v)}"${v===NA.period?' selected':''}>${l==='weekly'?'Неделя: ':'Месяц: '}${esc(C.periodLabel(p,l))}${l==='weekly'?' · '+p.slice(0,4):''}</option>`;}).join('')}</select></label>
       <label class="fld"><span class="lbl">Период с</span><input id="naFrom" type="month" value="${esc(NA.from)}"></label><label class="fld"><span class="lbl">по</span><input id="naTo" type="month" value="${esc(NA.to)}"></label>
-      ${select('naDir','Направление',opts('directions'),NA.dir)}${select('naSrc','Источник',opts('sources'),NA.src)}${select('naPage','Посадочная страница',opts('pages'),NA.page)}${select('naMetric','Показатель',[...new Set(NOTES_CACHE.map(n=>n.seriesLabel))].sort(),NA.metric)}
-      <label class="fld"><span class="lbl">Порядок</span><select id="naSort"><option value="period">По периоду отчёта</option><option value="created">По дате создания</option></select></label>
-      <label class="fld"><span class="lbl">Поиск по тексту</span><input type="search" id="naQ" value="${esc(NA.q)}" placeholder="Причина, гипотеза, показатель…"></label><button class="btn" id="naSearch">Найти</button><button class="btn" id="naReset">Сбросить</button></div>
-      <p class="sub" style="margin-top:16px" role="status">Найдено: ${rows.length} из ${NOTES_CACHE.length} · Периодов: ${new Set(rows.map(n=>n.level+n.period)).size}. Нажмите точку или столбец на графике для новой заметки.</p></div>
-      <div id="naResults">${rows.length?rows.map(n=>`<article class="card archive-entry"><div class="notes-head"><div><h3>${esc(C.periodLabel(n.period,n.level))} · ${n.level==='weekly'?'Недельный':'Месячный'} отчёт</h3><p class="sub">${esc(n.chartTitle)} · <b>${esc(n.seriesLabel)}</b></p></div><button class="btn" data-archive-open="${esc(n.id)}">Открыть / изменить</button></div><div class="note-entry-text">${esc(n.text)}</div><p class="sub" style="margin-top:12px">${esc(noteFilterLabel(n))}</p><p class="sub">Создана: ${esc(noteDate(n.createdAt))}${n.updatedAt?' · Изменена: '+esc(noteDate(n.updatedAt)):''}</p></article>`).join(''):'<div class="notes-empty">Заметок в этом срезе нет. Измените фильтры или добавьте заметку на графике.</div>'}</div>`;
-    $('naLevel').value=NA.level; $('naSort').value=NA.sort;
-    const map={naPeriod:'period',naLevel:'level',naFrom:'from',naTo:'to',naDir:'dir',naSrc:'src',naPage:'page',naMetric:'metric',naSort:'sort'};
+      ${select('naDir','Направление',opts('directions'),NA.dir)}${select('naSrc','Источник',opts('sources'),NA.src)}${select('naPage','Посадочная страница',opts('pages'),NA.page)}${select('naMetric','Показатель',[...new Set(NOTES_CACHE.flatMap(n=>[n.seriesLabel,...(meetingSnapshot(n).metrics||[])]))].sort(),NA.metric)}${select('naKeyword','Ключевое слово',[...new Set(NOTES_CACHE.flatMap(noteKeywords))].sort((a,b)=>a.localeCompare(b,'ru')),NA.keyword)}
+      <label class="fld"><span class="lbl">Показывать</span><select id="naKind"><option value="all">Все заметки</option><option value="meetings">Полные тексты планёрок</option><option value="fragments">Отдельные пункты планёрок</option><option value="points">Заметки к графикам</option></select></label>
+      <label class="fld"><span class="lbl">Группировать</span><select id="naGroup"><option value="period">По периодам</option><option value="dir">По направлениям</option><option value="src">По источникам</option></select></label>
+      <label class="fld"><span class="lbl">Порядок</span><select id="naSort"><option value="period">По периоду отчёта</option><option value="created">По дате создания</option></select></label><label class="fld"><span class="lbl">Поиск по тексту</span><input type="search" id="naQ" value="${esc(NA.q)}" placeholder="Причина, гипотеза, показатель…"></label><button class="btn" id="naSearch">Найти</button><button class="btn" id="naReset">Сбросить</button></div>
+      <p class="sub" style="margin-top:16px" role="status">Показано: ${rows.length} · Всего записей: ${NOTES_CACHE.length} · Периодов: ${new Set(rows.map(n=>n.level+n.period)).size}. Полные тексты и их пункты связаны; без дополнительных фильтров дубли скрыты.</p></div><div id="naResults">${archiveResultsHtml(rows)}</div>`;
+    $('naLevel').value=NA.level;$('naSort').value=NA.sort;$('naKind').value=NA.kind;$('naGroup').value=NA.group;
+    const map={naPeriod:'period',naLevel:'level',naFrom:'from',naTo:'to',naDir:'dir',naSrc:'src',naPage:'page',naMetric:'metric',naKeyword:'keyword',naKind:'kind',naGroup:'group',naSort:'sort'};
     Object.entries(map).forEach(([id,k])=>$(id).onchange=()=>{NA[k]=$(id).value;if(k==='level')NA.period='';if(NA.from&&NA.to&&NA.from>NA.to){if(k==='from')NA.to=NA.from;else NA.from=NA.to;}renderNotesPage();});
-    $('naSearch').onclick=()=>{NA.q=$('naQ').value;renderNotesPage();};
-    $('naQ').onkeydown=e=>{if(e.key==='Enter')$('naSearch').click();};
-    $('naReset').onclick=()=>{Object.assign(NA,{level:'all',period:'',from:'',to:'',dir:'',src:'',page:'',metric:'',q:'',sort:'period'});renderNotesPage();};
-    $('naRefresh').onclick=archiveRefresh;
+    $('naSearch').onclick=()=>{NA.q=$('naQ').value;renderNotesPage();};$('naQ').onkeydown=e=>{if(e.key==='Enter')$('naSearch').click();};
+    $('naReset').onclick=()=>{Object.assign(NA,{level:'all',period:'',from:'',to:'',dir:'',src:'',page:'',metric:'',keyword:'',q:'',kind:'all',group:'period',sort:'period'});renderNotesPage();};
+    $('naImport').onclick=openMeetingImport;$('naRefresh').onclick=archiveRefresh;
     els('[data-archive-open]',host).forEach(b=>b.onclick=()=>{const n=NOTES_CACHE.find(n=>n.id===b.dataset.archiveOpen);if(n)openNotesModal(archivePoint(n));});
   }
 
   const GS_KEY = 'alfakpd.gsurl.v1';
   const GS = { rows: null, monthly: null, log: [] };
   const SHEET_ID = (D && D.meta && D.meta.source && D.meta.source.sheetId) || '';
+
+  const DATA_SYNC = { phase:'idle', error:'', checkedAt:null, pending:null };
+  function syncStatus() {
+    const host=$('dataSync'); if(!host)return;
+    host.className='data-sync '+(DATA_SYNC.phase==='error'?'sync-error':'');
+    const text=DATA_SYNC.phase==='loading'?'Обновляем показатели из Google Sheets…':DATA_SYNC.phase==='ready'?'Показатели обновлены из Google Sheets · '+new Date(DATA_SYNC.checkedAt).toLocaleTimeString('ru-RU',{timeZone:'Asia/Vladivostok',hour:'2-digit',minute:'2-digit'})+' (Владивосток)':DATA_SYNC.phase==='error'?'Не удалось обновить показатели. Показаны последние доступные показатели. '+DATA_SYNC.error:'Показана сохранённая выгрузка.';
+    host.innerHTML='<span role="status">'+esc(text)+'</span><button class="btn" id="syncRetry"'+(DATA_SYNC.phase==='loading'?' disabled':'')+'>'+(DATA_SYNC.phase==='error'?'Повторить':'Обновить сейчас')+'</button>';
+    $('syncRetry').onclick=()=>autoRefreshData();
+  }
+  function validateRemoteData(json) {
+    if(!json||!Array.isArray(json.weekly)||!Array.isArray(json.monthly))throw new Error('В ответе нет недельного и месячного отчётов.');
+    if(Array.isArray(json.errors)&&json.errors.length)throw new Error(json.errors.join(' · '));
+    for(const level of ['weekly','monthly']){
+      if(!json[level].length)throw new Error((level==='weekly'?'Недельный':'Месячный')+' отчёт пуст; сохранённые показатели оставлены на экране.');
+      const pattern=level==='weekly'?/^\d{4}-\d{2}-\d{2}$/:/^\d{4}-\d{2}$/;
+      if(json[level].some(r=>!r||!pattern.test(String(r.period))||!r.dir||['spend','leads','kl','deals_won'].some(k=>!(k in r)||!Number.isFinite(Number(r[k])))))throw new Error('Получены некорректные строки отчёта.');
+    }
+    return json;
+  }
+  function dataSelectionKey(){return JSON.stringify([S.level,S.from,S.to,S.dirs,S.srcs,S.pages]);}
+  async function autoRefreshData() {
+    if(DATA_SYNC.pending)return DATA_SYNC.pending;
+    const endpoint=S.gsUrl, selection=dataSelectionKey();
+    DATA_SYNC.phase='loading';DATA_SYNC.error='';syncStatus();
+    DATA_SYNC.pending=(async()=>{
+      await Promise.resolve();
+      const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),30000);
+      try{
+        if(!endpoint)throw new Error('Не задан адрес подключения.');
+        const res=await fetch(endpoint,{method:'GET',redirect:'follow',cache:'no-store',signal:ctrl.signal});
+        if(!res.ok)throw new Error('Google Sheets ответил HTTP '+res.status+'.');
+        const text=await res.text();
+        if(/^\s*</.test(text))throw new Error('Вместо данных получена страница входа Google.');
+        let data;try{data=JSON.parse(text);}catch(_){throw new Error('Сервис вернул некорректный ответ.');}
+        validateRemoteData(data);
+        if(endpoint!==S.gsUrl)throw new Error('Адрес подключения изменился. Повторите обновление.');
+        GS.rows=data.weekly;GS.monthly=data.monthly;
+        gsApply({keepSelection:dataSelectionKey()!==selection});
+        DATA_SYNC.phase='ready';DATA_SYNC.checkedAt=new Date().toISOString();
+        return true;
+      }catch(err){DATA_SYNC.phase='error';DATA_SYNC.error=err.name==='AbortError'?'Сервис не ответил за 30 секунд.':err.message;return false;}
+      finally{clearTimeout(timer);DATA_SYNC.pending=null;syncStatus();}
+    })();
+    return DATA_SYNC.pending;
+  }
 
   function gsLog(ok, msg, detail) {
     GS.log.push({ ok, msg, detail });
@@ -2870,7 +3088,8 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
 
   /** Замена данных на пришедшие из таблицы: недельные всегда,
       месячные — если скрипт их отдал. */
-  function gsApply() {
+  function gsApply(options) {
+    options=options||{};
     if (!GS.rows) return;
     const norm = (r) => ({ period: String(r.period).slice(0, 10), end: r.end || null,
       dir: r.dir || null, src: r.src || null, page: r.page || null,
@@ -2913,7 +3132,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     window.__D = D;   // наружу отдаём тот же объект, что использует модуль
     gsLog(true, 'Данные обновлены', 'недель ' + ps.length + ', последняя ' + ps[ps.length - 1] + mmsg +
       '. Обновление живёт до перезагрузки страницы: сам файл не перезаписывается.');
-    buildPeriods(false); syncFilters(); render();
+    buildPeriods(!!options.keepSelection); syncFilters(); render();
     notesRefreshCache(true);
   }
 
@@ -3368,8 +3587,8 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
       </div>
 
       <div class="card" style="margin-bottom:14px">
-        <h3>Шаг 3 · Подключить и проверить</h3>
-        <p class="sub">Вставьте ссылку и нажмите «Проверить связь». Проверка сверяет не факт ответа,
+        <h3>Шаг 3 · Подключение и ручная проверка</h3>
+        <p class="sub">При открытии дашборда показатели автоматически загружаются по указанной ссылке. Эти кнопки оставлены для ручной диагностики и обновления. Проверка сверяет не факт ответа,
           а совпадение сумм с тем, что уже в дэшборде — и по неделям, и по месяцам.
           Иначе «связь есть» ничего не значит.</p>
         <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:center">
@@ -3393,8 +3612,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
              ['Суммы в проверке совпали', 'Если связь есть, а цифры разошлись — скрипт читает не тот лист или фильтрованный вид.']]
             .map(([a, b]) => `<tr><td class="chk-c">☐</td><td><b>${esc(a)}</b><span>${esc(b)}</span></td></tr>`).join('')}
         </tbody></table>
-        <p class="sub" style="margin-top:12px">Обновление через эту вкладку действует до перезагрузки страницы:
-          сам файл дэшборда не перезаписывается. Чтобы зафиксировать данные в файле, пересоберите его из выгрузки.</p>
+        <p class="sub" style="margin-top:12px">Показатели загружаются автоматически при каждом открытии страницы. Если Google Sheets недоступен, дашборд оставит последние доступные данные и покажет сообщение. Сам HTML-файл не перезаписывается.</p>
       </div>`;
     $('gsCopy').onclick = () => {
       const t = GS_CODE;
@@ -3752,6 +3970,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     Chart.defaults.color = COL.mid;
     bind();
     bindNotes();
+    bindMeetingImport();
     wsRestore();
     els('#wsPeriod .chip').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.p === S.wsPeriod)));
     syncLevelUI(); buildPeriods(false); syncFilters();
@@ -3763,10 +3982,12 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
                      pfRows, pfTotals, pfDirs, pfPeriodList, pfPlannedPeriods,
                      pfNewPeriod, pfSplitMonth, pfParsePaste, pfApplyPaste, pfParseNum,
                      mondayOf, weeksOfMonth, plansSave, plansLoad, PLANS_KEY, PLANS_KEY_V1,
-                     gsCheck, gsApply, GS, GS_CODE, notesRefreshCache, openNotesModal, NOTES_CACHE: () => NOTES_CACHE, normalizeNotePeriod, normalizeDashboardNote, noteScopeKey, notesPointMatches, NA, renderNotesPage,
+                     gsCheck, gsApply, GS, GS_CODE, notesRefreshCache, openNotesModal, NOTES_CACHE: () => NOTES_CACHE, DATA_SYNC, autoRefreshData, validateRemoteData, MI, parseMeeting, meetingPeriod, meetingMonday, meetingVocabulary, archiveVisibleRows, saveMeetingImport, openMeetingImport, closeMeetingImport, notesDelete, normalizeNotePeriod, normalizeDashboardNote, noteScopeKey, notesPointMatches, NA, renderNotesPage,
                      wsLoad, wsExport, wsAlign, wsPhraseList, renderWS, wsTest,
                      wsPoints, wsRestore, wsRegLoad, wsRegRender, wsRegFlatten, wsRegDesc,
                      wsRegSummary, wsRegOpenDrop, WS, WS_KEY, WS_API, WS_REG_API, WS_GAP };
+    syncStatus();
+    autoRefreshData();
   }
   document.readyState === 'loading' ? addEventListener('DOMContentLoaded', boot) : boot();
 })();
