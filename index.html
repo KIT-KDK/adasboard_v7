@@ -388,6 +388,21 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
 .data-sync{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 0 0;padding:12px 16px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel);font-size:14px;color:var(--mid)}.data-sync.sync-error{border-color:var(--amber);color:var(--fg)}.data-sync .btn{flex:none}.meeting-in{max-width:1080px}.meeting-text,.meeting-preview-row textarea{width:100%;margin:8px 0 12px;min-height:100px;background:var(--bg);color:var(--fg);border:1px solid var(--line2);border-radius:var(--r-sm);padding:12px;font:14px/1.6 var(--sans);resize:vertical}.meeting-text{min-height:210px}.meeting-import-toolbar,.meeting-import-footer{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:12px 0}.meeting-import-toolbar label,.meeting-preview-row label{font-size:14px;color:var(--mid)}.meeting-import-footer{border-top:1px solid var(--line);padding-top:16px;position:sticky;bottom:-20px;background:var(--panel);padding-bottom:10px}.meeting-import-footer .sub{flex:1;min-width:220px}.meeting-preview-row{padding:16px;margin:12px 0;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--bg)}.meeting-preview-row textarea{background:var(--panel)}.meeting-tags{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 12px}.meeting-tags span{font-size:12px;color:var(--acc);padding:4px 8px;border:1px solid var(--line);border-radius:6px}.archive-group-title{margin:24px 0 10px;font-size:17px}.archive-group-title span{font:12px var(--mono);color:var(--dim)}.meeting-source{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.meeting-source summary{cursor:pointer;color:var(--acc);font-size:14px;margin-bottom:12px}.import-error{color:var(--red)!important}.notes-head .notes-actions{flex-wrap:wrap}.meeting-in input,.meeting-in select{font-size:14px}.meeting-in .sub{font-size:14px}.meeting-preview-row .note.warn{margin-top:12px}.meeting-preview-row .note.warn label{display:block;margin-top:8px}
 @media(max-width:640px){.data-sync{align-items:flex-start;flex-direction:column}.meeting-in{padding:15px}.notes-head{flex-wrap:wrap}.meeting-import-footer{bottom:-15px}.meeting-preview-row{padding:12px}.notes-actions{flex-wrap:wrap}.meeting-in .notes-head h3{font-size:18px}}
 
+/* Management signals */
+.signal-panel{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden}
+.signal-toolbar,.signal-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:16px 18px}
+.signal-toolbar h3{margin:0 0 6px;font-size:18px}.signal-toolbar p{margin:0}.signal-count{font:13px 'JetBrains Mono',monospace;color:var(--acc);margin-left:8px}
+.signal-controls{justify-content:flex-start;border-top:1px solid var(--line)}.signal-controls .fld{min-width:180px;flex:1}.signal-controls select{width:100%;max-width:100%}
+.signal-comparison{padding:0 18px 14px;margin:0;font-size:13px;color:var(--mid);line-height:1.6}.signal-comparison b{color:var(--fg)}.signal-comparison b:not(:first-child){margin-left:10px}
+.signal-feed{max-height:640px;overflow:auto;overscroll-behavior:contain;padding:0 18px 12px}.signal-direction{margin:0 0 16px}.signal-direction>summary{cursor:pointer;font-size:16px;font-weight:700;padding:10px 0}.signal-direction>summary span{color:var(--mid);font-size:12px;margin-left:8px}
+.signal-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.signal-card{border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:10px;background:var(--bg);padding:14px;min-width:0}.signal-card.bad{border-left-color:var(--red)}.signal-card.ok{border-left-color:var(--acc)}
+.signal-card-head{display:flex;gap:8px;align-items:flex-start}.signal-main{display:flex;flex-direction:column;gap:5px;border:0;background:none;color:var(--fg);text-align:left;cursor:pointer;flex:1;min-width:0;font:inherit}.signal-main b{font-size:17px}.signal-main>span:last-child{font-size:14px;line-height:1.5}.signal-type{color:var(--mid);font-size:11px;letter-spacing:.03em}.signal-dismiss{flex:none}.signal-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:12px}
+.signal-metric{display:grid;grid-template-columns:1fr auto;gap:5px;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:8px;text-align:left;color:var(--fg);cursor:pointer;font:inherit;font-size:12px;min-width:0}.signal-metric small{grid-column:1/-1;color:var(--mid);font-size:11px;line-height:1.5;overflow-wrap:anywhere}.signal-metric.bad strong{color:var(--red)}.signal-metric.ok strong{color:var(--acc)}.signal-metric:hover,.signal-main:hover{filter:brightness(1.2)}.signal-metric:focus-visible,.signal-main:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+.signal-issue,.signal-advice,.signal-baseline{font-size:12px;line-height:1.6;margin:10px 0 0;color:var(--mid)}.signal-issue b{color:var(--fg)}.signal-advice{color:var(--fg)}.signal-rules{padding:14px 18px;border-top:1px solid var(--line);font-size:12px;color:var(--mid);line-height:1.65}.signal-rules summary{cursor:pointer;color:var(--fg)}
+#signalBody[hidden]{display:none}#signalBody>.note{margin:0 18px 16px}.signal-context{display:flex;gap:16px;justify-content:space-between;align-items:center;background:var(--panel);border:1px solid var(--acc);border-radius:10px;padding:16px;margin-bottom:20px}.signal-context p{margin:6px 0 0}.signal-focus{outline:2px solid var(--acc);outline-offset:4px}
+@media(max-width:850px){.signal-grid{grid-template-columns:1fr}.signal-context{align-items:flex-start;flex-direction:column}}
+@media(max-width:480px){.signal-metrics{grid-template-columns:1fr}.signal-feed{padding:0 10px 10px}.signal-card{padding:10px}.signal-toolbar,.signal-controls{padding:12px}}
+
 </style>
 </head>
 <body>
@@ -442,11 +457,12 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
 </div>
 
 <main class="wrap">
+  <div id="signalContext" class="signal-context hide" aria-label="Переход из уведомления"></div>
   <section class="view on" id="v-over" role="tabpanel">
     <div class="vh"><h2>01 · Обзор <em>среза</em></h2>
       <p>Все цифры считаются по одному и тому же отфильтрованному срезу. Дельта — к предыдущему окну такой же длины.</p></div>
     <div class="kpis" id="ovKpi"></div>
-    <div class="flags" id="ovFlags" style="margin-bottom:20px"></div>
+    <div class="overview-signals" id="ovFlags" style="margin-bottom:20px"></div>
     <div class="grid g2 wide" id="ovCharts"></div>
 
     <div class="card" id="wsCard" style="margin-top:16px">
@@ -812,7 +828,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
       if (S.from && r.period < S.from) continue;
       if (S.to && r.period > S.to) continue;
       if (dirs && !dirs.has(r.dir)) continue;
-      if (srcs && !srcs.has(r.src)) continue;
+      if (srcs && !srcs.has(r.src || '—')) continue;
       if (pages && !pages.has(r.page)) continue;
       out.push(r);
     }
@@ -999,7 +1015,85 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     };
   }
 
-  root.CORE = { MONRU, periodList, periodLabel, periodShort, filterRows,
+  // Management signals: calendar comparisons, weighted ratios, explicit zeros.
+  // Rows absent from a channel are not silently assumed to be zero outcomes.
+  function signalSource(value) {
+    const text=String(value||'—').replace(/\u00a0/g,' ').trim().replace(/\s+/g,' ');
+    const key=text.toLowerCase().replace(/[.·_-]/g,' ').replace(/\s+/g,' ').trim();
+    if(/^(?:яндекс\s*директ|yandex\s*direct)\s+коляс(?:\s|$)/.test(key))return {key:'Яндекс Директ Коляс',primary:true};
+    if(/^(?:яндекс\s*директ|yandex\s*direct)$/.test(key))return {key:'Яндекс Директ',primary:true};
+    if(/^(?:авито|avito)(?:\s|$)/.test(key))return {key:'Авито',primary:true};
+    if(/^(?:дром|drom)$/.test(key))return {key:'Дром',primary:true};
+    return {key:text,primary:false};
+  }
+  function signalShift(period,level,steps) {
+    if(level==='weekly') {const d=new Date(period+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+7*steps);return d.toISOString().slice(0,10);}
+    const [y,m]=period.split('-').map(Number),d=new Date(Date.UTC(y,m-1+steps,1));return d.toISOString().slice(0,7);
+  }
+  function signalPeriods(from,to,level) {
+    const periods=[];for(let p=from;p<=to;p=signalShift(p,level,1))periods.push(p);return periods;
+  }
+  function overviewSignals(D,S,mode='latest',today) {
+    const threshold=.1,all=rowsOf(D,S.level),available=new Set(all.map(r=>r.period));
+    const current={from:mode==='window'?S.from:S.to,to:S.to};
+    const periods=signalPeriods(current.from,current.to,S.level);
+    const previous={from:signalShift(current.from,S.level,-periods.length),to:signalShift(current.from,S.level,-1)};
+    const required=periods.concat(signalPeriods(previous.from,previous.to,S.level));
+    const missing=required.filter(p=>!available.has(p));
+    const result={groups:[],current,previous,threshold,mode,missing,partial:false};
+    if(today){const end=S.level==='weekly'?signalShift(current.to,S.level,1):current.to+'-01';result.partial=S.level==='weekly'?end>today:signalShift(current.to,S.level,1)+'-01'>today;}
+    if(missing.length)return result;
+    const base=filterRows(D,{...S,from:null,to:current.to}),by=new Map();
+    for(const row of base){
+      const source=signalSource(row.src),dir=row.dir||'Без направления',key=JSON.stringify([dir,source.key]);
+      if(!by.has(key))by.set(key,{direction:dir,source:source.key,primary:source.primary,sourceValues:new Set(),currentRows:[],previousRows:[],historyLeads:0,historyRows:0});
+      const group=by.get(key);group.sourceValues.add(row.src || '—');
+      if(row.period>=current.from&&row.period<=current.to)group.currentRows.push(row);
+      if(row.period>=previous.from&&row.period<=previous.to)group.previousRows.push(row);
+      if(row.period<current.from){group.historyLeads+=row.leads||0;group.historyRows++;}
+    }
+    const defs=[['kl','Квал-лиды',false,'count'],['leads','Лиды',false,'count'],['cr','Конверсия в квал',false,'ratio'],['cpql','CPQL',true,'money'],['spamShare','Доля спама',true,'ratio'],['badleadShare','Доля некачественных',true,'ratio'],['deals_created','Созданные сделки',false,'count'],['deals_won','Выигранные сделки',false,'count'],['deals_lost','Проигранные сделки',true,'count']];
+    const percent=(now,before)=>before>0?(now-before)/before:null;
+    for(const group of by.values()){
+      if(!group.currentRows.length&&!group.previousRows.length)continue;
+      const a=agg(group.currentRows),b=agg(group.previousRows);a.badleadShare=a.leads>0?a.badlead/a.leads:null;b.badleadShare=b.leads>0?b.badlead/b.leads:null;
+      const metrics=[],issues=[];
+      const malformed=x=>['leads','kl','spam','badlead','deals_created','deals_won','deals_lost'].some(k=>!Number.isFinite(x[k])||x[k]<0||!Number.isInteger(x[k]))||!Number.isFinite(x.spend)||x.spend<0||x.kl>x.leads||x.spam>x.leads||x.badlead>x.leads;
+      const badData=malformed(a)||malformed(b);
+      if(badData)issues.push({kind:'data',tone:'warn',title:'Проверьте исходные показатели',detail:'Есть отрицательные/дробные количества или категории лидов больше общего числа. Изменения по некорректным данным не интерпретируются.'});
+      if(!group.currentRows.length){
+        issues.push({kind:'missing',tone:'warn',title:'Источник отсутствует в выгрузке текущего периода',detail:'В предыдущем периоде: '+b.leads+' лидов, '+b.kl+' квал-лидов. Уточните полноту данных — отсутствие строк не подтверждает падение до нуля.'});
+      }else{
+        if(a.leads>0&&b.leads===0)issues.push({kind:group.historyLeads>0?'return':'new',tone:'ok',title:group.historyLeads>0?'Заявки возобновились после нулевого периода':'Первые заявки в доступных данных',detail:group.historyLeads>0?'Ранее источник уже давал лиды; в предыдущем периоде их не было.':'До выбранного периода по этому направлению и источнику заявок в доступной истории нет.'});
+        // Missing baseline channel rows do not establish numeric zero ratios.
+        for(const [key,label,lower,format] of defs){
+          const now=a[key],before=b[key];
+          if(now==null||before==null||!Number.isFinite(now)||!Number.isFinite(before)||now<0||before<0)continue;
+          if(badData)continue;
+          if(!group.previousRows.length)continue;
+          const delta=percent(now,before),fresh=before===0&&now>0;
+          if(!fresh&&(delta==null||Math.abs(delta)<=threshold+1e-10))continue;
+          metrics.push({key,label,now,before,delta,pp:format==='ratio'?(now-before)*100:null,format,fresh,lower,tone:(fresh||delta>0)!==lower?'ok':'bad',smallBase:format==='count'?before<5:key==='cpql'?Math.min(a.kl,b.kl)<5:before===0||Math.min(a.leads,b.leads)<20});
+        }
+        if(!badData&&a.spamShare>.3)issues.push({kind:'high-spam',tone:a.leads<20?'warn':'bad',title:'Высокая доля спама: '+(a.spamShare*100).toFixed(1)+'%',detail:'Спам превышает 30% лидов'+(a.leads<20?' на малой базе':'')+'. Проверьте поисковые запросы и причины браковки.'});
+        if(!badData&&a.spend>0&&a.kl===0)issues.push({kind:'no-ql',tone:'bad',title:'Расход есть, квал-лидов нет',detail:'CPQL не определяется при нулевом количестве квал-лидов. Проверьте трафик и квалификацию лидов.'});
+      }
+      if(!metrics.length&&!issues.length)continue;
+      const negative=metrics.some(m=>m.tone==='bad')||issues.some(i=>i.tone==='bad');
+      const tone=negative?'bad':issues.some(i=>i.tone==='warn')?'warn':'ok';
+      let summary=issues.length?issues[0].title:(tone==='bad'?'Есть ухудшения показателей':'Показатели улучшились');
+      if(a.leads>b.leads*1.1&&a.cr!=null&&b.cr>0&&a.cr<b.cr*.9)summary='Заявок больше, качество потока снизилось';
+      const magnitude=Math.abs(a.kl-b.kl)+Math.abs(a.deals_won-b.deals_won)*3+Math.abs(a.leads-b.leads)*.1;
+      const signal={...group,sourceValues:[...group.sourceValues].filter(x=>x!=null),current:a,previous:b,metrics,issues,tone,summary,score:(tone==='bad'?300:tone==='warn'?200:100)+(group.primary?50:0)+Math.min(magnitude,49)};
+      // Identity contains the values, so dismissing a card cannot hide a new change.
+      signal.id=JSON.stringify([S.level,current,previous,group.direction,group.source,S.pages||[],metrics.map(m=>[m.key,m.now,m.before]),issues.map(i=>i.kind),a.leads,a.kl,a.spend,b.leads,b.kl,b.spend]);
+      result.groups.push(signal);
+    }
+    result.groups.sort((a,b)=>b.score-a.score||a.direction.localeCompare(b.direction,'ru')||a.source.localeCompare(b.source,'ru'));
+    return result;
+  }
+
+  root.CORE = { overviewSignals, signalSource, signalShift, MONRU, periodList, periodLabel, periodShort, filterRows,
                 agg, derive, series, previousWindow, groupBy, heatmap,
                 shares, shareSeries, forecast, FIELDS: F };
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -1263,7 +1357,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     const rows = C.filterRows(D, S);
     /* Вордстат — внешние данные, они не зависят от среза и должны
        остаться на экране, даже когда фильтры не дали ни одной строки. */
-    if (!rows.length) { showEmpty(['ovKpi', 'ovFlags', 'ovCharts']); renderWS(); return; }
+    if (!rows.length) { showEmpty(['ovKpi', 'ovCharts']); renderOverviewSignals(); renderWS(); return; }
     $('ovCharts').innerHTML = `
       <div class="card"><h3>CAC · стоимость привлечения клиента</h3><p class="sub">Расход ÷ выигранные сделки. При отсутствии выигранных сделок — пропуск. Нажмите точку, чтобы добавить заметку.</p><div class="ch tall"><canvas id="ocac"></canvas></div></div>
       <div class="card"><h3>Лиды и квал-лиды по периодам</h3>
@@ -1325,7 +1419,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
 
     draw('ocac', { type: 'line', data: { labels: L, datasets: [Object.assign(line('CAC', s.map(x => x.cac), COL.blue), {spanGaps:false})] }, options: opts({ plugins: {tooltip: {callbacks: {title: i => s[i[0].dataIndex].labelFull, label: moneyTip}}} }) });
 
-    $('ovFlags').innerHTML = flagsHtml(buildFlags(a, p, s));
+    renderOverviewSignals();
 
     /* Доля источников — тот же расчёт, что на вкладке «Доля источников»:
        C.shares, а не своя арифметика на месте. Иначе на двух экранах
@@ -1377,51 +1471,66 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     renderWS();
   }
 
-  /** Базовые выводы: только то, что видно в цифрах, без домыслов. */
-  function buildFlags(a, p, s) {
-    const out = [];
-    if (a.spamShare != null && a.spamShare > .3)
-      out.push({ t: 'bad', h: 'Спам ' + fmtP(a.spamShare, 0) + ' от всех лидов',
-        s: 'CPL и конверсия по этому срезу занижены: часть «лидов» — мусор. Смотрите CPL без спама: ' + fmtM(a.cplClean) + '.' });
-    if (p && p.cpql && a.cpql && (a.cpql - p.cpql) / p.cpql > .25)
-      out.push({ t: 'warn', h: 'CPQL вырос на ' + (((a.cpql / p.cpql) - 1) * 100).toFixed(0) + '%',
-        s: fmtM(p.cpql) + ' → ' + fmtM(a.cpql) + '. Проверьте, что именно подорожало — расход вырос или квал-лидов стало меньше.' });
-    if (p && p.cpql && a.cpql && (a.cpql - p.cpql) / p.cpql < -.15)
-      out.push({ t: 'ok', h: 'CPQL снизился на ' + ((1 - a.cpql / p.cpql) * 100).toFixed(0) + '%',
-        s: fmtM(p.cpql) + ' → ' + fmtM(a.cpql) + '. Если объём квал-лидов не упал — это чистое улучшение.' });
-    if (a.cr != null && a.cr < .12 && a.leads > 60)
-      out.push({ t: 'warn', h: 'Конверсия в квал ' + fmtP(a.cr),
-        s: 'На ' + fmtN(a.leads) + ' лидов всего ' + fmtN(a.kl) + ' квал. Либо трафик нецелевой, либо лиды не доходят до обработки.' });
-    /* Признак описки в таблице: в колонку «Проигранные сделки» вбиты
-       рубли вместо штук. Молча считать это количеством нельзя — обзор
-       покажет «проиграно 10 041 292 сделки», а остаток «в работе»
-       уйдёт в минус. Показываем периоды, где это видно по арифметике. */
-    {
-      const bad = s.filter(x => (x.deals_won || 0) + (x.deals_lost || 0) > (x.deals_created || 0));
-      if (bad.length)
-        out.push({ t: 'bad', h: 'Похоже на описку в отчётности: проигранных сделок больше, чем созданных',
-          s: 'Период' + (bad.length > 1 ? 'ы' : '') + ' ' + bad.map(x => x.labelFull).join(', ') +
-             '. Например, ' + bad[0].labelFull + ': создано ' + fmtN(bad[0].deals_created) +
-             ', проиграно ' + fmtN(bad[0].deals_lost) + '. Судя по порядку числа, в колонку ' +
-             '«Проигранные сделки» попала СУММА в рублях, а не количество. Цифру я не подменяю — ' +
-             'поправьте в таблице, иначе воронка по этим периодам считается неверно.' });
-    }
-    if (a.revenue_won > 0 && a.pipeline > 0 && a.pipeline / a.revenue_won > 20)
-      out.push({ t: 'warn', h: 'Создано сделок на ' + fmtBig(a.pipeline) + ', закрыто на ' + fmtBig(a.revenue_won),
-        s: 'Разрыв ' + (a.pipeline / a.revenue_won).toFixed(0) + '×. Либо сделки не закрываются в CRM, либо цикл сделки длиннее периода — ROMI по этому окну считать нельзя.' });
-    if (a.revenue_won === 0 && a.spend > 0)
-      out.push({ t: 'warn', h: 'Выручки в срезе нет, расход ' + fmtBig(a.spend),
-        s: 'ROMI и ДРР не считаются. Успешные сделки в таблице не заполнены за этот период.' });
-    const dirs = C.groupBy(D, S, 'dir').filter(r => r.kl >= 5 && r.cpql != null).sort((x, y) => y.cpql - x.cpql);
-    if (dirs.length >= 2) {
-      const w = dirs[0], b = dirs[dirs.length - 1];
-      if (w.cpql / b.cpql > 2)
-        out.push({ t: 'warn', h: 'Разброс CPQL между направлениями ' + (w.cpql / b.cpql).toFixed(1) + '×',
-          s: esc(b.key) + ' — ' + fmtM(b.cpql) + ', ' + esc(w.key) + ' — ' + fmtM(w.cpql) + '. Бюджет стоит смотреть по направлениям, а не в среднем.' });
-    }
-    if (!out.length) out.push({ t: 'ok', h: 'Аномалий в срезе не видно', s: 'Спам, конверсия и CPQL в пределах обычного.' });
-    return out;
+  const OV_SIGNALS={mode:'latest',scope:'focus',tone:'all',collapsed:false,dismissed:new Set(),result:null,visible:[]};
+  let SIGNAL_CONTEXT=null;
+  try{OV_SIGNALS.collapsed=sessionStorage.getItem('alfakpd.signals.collapsed')==='1';OV_SIGNALS.dismissed=new Set(JSON.parse(sessionStorage.getItem('alfakpd.signals.dismissed')||'[]'));}catch(_){}
+  const SIGNAL_TARGETS={leads:'d0',kl:'d0',cpql:'d5',cr:'d2',spamShare:'d4',badleadShare:'d6',deals_created:'d3',deals_won:'d3',deals_lost:'d3'};
+  function signalSlice(state=S){return JSON.stringify([state.level,state.from,state.to,[...state.dirs].sort(),[...state.srcs].sort(),[...state.pages].sort()]);}
+  function signalPeriodText(range){const label=p=>C.periodLabel(p,S.level)+(S.level==='weekly'?' · '+p.slice(0,4):'');return label(range.from)+(range.from!==range.to?' — '+label(range.to):'');}
+  function signalMetricValue(metric,value){return metric.format==='ratio'?fmtP(value):metric.format==='money'?fmtM(value):fmtN(value);}
+  function signalDelta(metric){
+    if(metric.fresh)return 'с нуля';
+    const delta=metric.delta*100,rounded=Math.abs(delta).toFixed(1),value=Number(rounded)===10?'более 10':rounded;
+    return (delta>0?'+':'−')+value+'%';
   }
+  function signalMetricHtml(m,index){
+    const pp=m.pp==null?'':'; '+(m.pp>0?'+':'')+m.pp.toFixed(1)+' п.п.';
+    return `<button class="signal-metric ${m.tone}" data-signal-open="${index}" data-signal-metric="${m.key}" title="Открыть динамику: ${esc(m.label)}"><span>${esc(m.label)}</span><strong>${esc(signalDelta(m))}</strong><small>${esc(signalMetricValue(m,m.before))} → ${esc(signalMetricValue(m,m.now))}${esc(pp)}${m.smallBase?' · малая база':''}</small></button>`;
+  }
+  function signalAdvice(group){
+    if(group.issues.some(i=>i.kind==='data'||i.kind==='missing'))return 'Сначала проверьте строки выгрузки.';
+    if(group.metrics.some(m=>m.key==='cpql'&&m.tone==='bad'))return 'Сопоставьте расход и количество квал-лидов; проверьте кампании и квалификацию.';
+    if(group.metrics.some(m=>['cr','spamShare','badleadShare'].includes(m.key)&&m.tone==='bad'))return 'Проверьте запросы, объявления и причины браковки лидов.';
+    if(group.metrics.some(m=>['deals_won','deals_lost','deals_created'].includes(m.key)&&m.tone==='bad'))return 'Проверьте этапы и причины закрытия сделок, учитывая длительность цикла продаж.';
+    if(!group.primary&&group.issues.some(i=>i.kind==='new'||i.kind==='return'))return 'Проверьте качество новых заявок и сделки, прежде чем увеличивать размещение.';
+    if(group.tone==='ok')return 'Проверьте сохранение качества и стоимости перед масштабированием.';
+    return 'Сравните кампании и обработку заявок в двух периодах.';
+  }
+  function renderOverviewSignals(){
+    const result=C.overviewSignals(D,S,OV_SIGNALS.mode,clientToday());OV_SIGNALS.result=result;
+    const filtered=result.groups.filter(g=>(OV_SIGNALS.scope==='all'||g.primary||(OV_SIGNALS.scope==='focus'&&(g.issues.some(i=>['new','return'].includes(i.kind))||g.metrics.some(m=>['leads','kl'].includes(m.key)&&m.tone==='ok'))))&&(OV_SIGNALS.tone==='all'||(OV_SIGNALS.tone==='risk'?g.tone!=='ok':g.metrics.some(m=>m.tone==='ok')||g.issues.some(i=>i.tone==='ok'))));
+    const hidden=filtered.filter(g=>OV_SIGNALS.dismissed.has(g.id));OV_SIGNALS.visible=filtered.filter(g=>!OV_SIGNALS.dismissed.has(g.id));
+    const groups=new Map();OV_SIGNALS.visible.forEach((g,index)=>{if(!groups.has(g.direction))groups.set(g.direction,[]);groups.get(g.direction).push({g,index});});
+    const html=[...groups].map(([direction,items])=>`<details class="signal-direction" open><summary>${esc(direction)} <span>${items.length}</span></summary><div class="signal-grid">${items.map(({g,index})=>`<article class="signal-card ${g.tone}"><div class="signal-card-head"><button class="signal-main" data-signal-open="${index}"><span class="signal-type">${g.tone==='bad'?'Требует внимания':g.tone==='warn'?'Проверить':'Возможность'} · ${g.primary?'ключевой источник':'другой источник'}</span><b>${esc(g.source)}</b><span>${esc(g.summary)}</span></button><button class="ico signal-dismiss" data-signal-dismiss="${index}" aria-label="Скрыть уведомление: ${esc(g.direction+' · '+g.source)}">✕</button></div>${g.issues.map(i=>`<p class="signal-issue"><b>${esc(i.title)}</b> ${esc(i.detail)}${['new','return'].includes(i.kind)?' Сейчас '+fmtN(g.current.leads)+' лидов, '+fmtN(g.current.kl)+' квал-лидов.':''}</p>`).join('')}<div class="signal-metrics">${g.metrics.map(m=>signalMetricHtml(m,index)).join('')}</div><p class="signal-advice">${esc(signalAdvice(g))}</p><p class="signal-baseline">Расход: ${esc(fmtM(g.previous.spend))} → ${esc(fmtM(g.current.spend))} · квал-лиды: ${fmtN(g.previous.kl)} → ${fmtN(g.current.kl)}</p></article>`).join('')}</div></details>`).join('');
+    $('ovFlags').innerHTML=`<section class="signal-panel"><div class="signal-toolbar"><div><h3>На что обратить внимание <span class="signal-count">${OV_SIGNALS.visible.length}</span></h3><p class="sub">По направлениям и источникам · отклонения строго больше ±10%</p></div><button class="btn" id="signalToggle" aria-controls="signalBody" aria-expanded="${!OV_SIGNALS.collapsed}">${OV_SIGNALS.collapsed?'Показать уведомления':'Скрыть уведомления'}</button></div><div id="signalBody"${OV_SIGNALS.collapsed?' hidden':''}><div class="signal-controls"><label class="fld"><span class="lbl">Сравнение</span><select id="signalMode"><option value="latest">${S.level==='weekly'?'Последняя неделя':'Последний месяц'} в выбранном окне</option><option value="window">Всё выбранное окно</option></select></label><label class="fld"><span class="lbl">Источники</span><select id="signalScope"><option value="focus">Ключевые, новые и растущие</option><option value="all">Все источники</option><option value="primary">Только ключевые</option></select></label><label class="fld"><span class="lbl">Сигналы</span><select id="signalTone"><option value="all">Все изменения</option><option value="risk">Ухудшения и проверки</option><option value="opportunity">Улучшения и новые заявки</option></select></label>${hidden.length?'<button class="btn" id="signalRestore">Вернуть скрытые ('+hidden.length+')</button>':''}</div><p class="signal-comparison"><b>Сейчас:</b> ${esc(signalPeriodText(result.current))} <b>Сравниваем с:</b> ${esc(signalPeriodText(result.previous))}. Остальные фильтры сохранены.</p>${result.partial?'<p class="note warn">Текущий период ещё не завершён: сравнение с полным предыдущим периодом предварительное.</p>':''}${result.missing.length?'<div class="note warn">Для сравнения не хватает данных за '+esc(result.missing.map(p=>C.periodLabel(p,S.level)).join(', '))+'. Пропущенные периоды не заменяются соседними.</div>':''}<div class="signal-feed">${html||(!result.missing.length?'<p class="notes-empty">'+(hidden.length?'Уведомления скрыты. Их можно вернуть кнопкой выше.':filtered.length?'Нет уведомлений по выбранным условиям.':'Изменений за пределами ±10% и специальных сигналов по выбранным условиям нет.')+'</p>':'')}</div><details class="signal-rules"><summary>Какие сценарии отслеживаются</summary><p>Лиды, квал-лиды, созданные, выигранные и проигранные сделки; CPQL = расход / квал-лиды; качество = квал-лиды / все лиды; доли спама и некачественных лидов. Рост и снижение строго больше 10% показываются относительно предыдущего значения. Для долей рядом указаны процентные пункты. Малая база помечается, но сигнал остаётся видимым.</p><p>Первые заявки в доступной истории и возобновление после нулевого периода показываются без процента «из нуля». Если строк источника нет, показывается проверка выгрузки. При расходе без квал-лидов CPQL не подменяется нулём. Доля спама выше 30% и расход без квал-лидов показываются как состояния текущего периода. Периоды должны быть соседними и полностью присутствовать в выгрузке.</p><p>Авито включает варианты его названия из отчётов. Яндекс Директ Коляс учитывается отдельно от Яндекс Директа. Все изменения сгруппированы по направлениям; нажмите показатель для перехода к его графику.</p><p>Созданные и закрытые за период сделки могут относиться к разным когортам. Их отношение не является конверсией в продажу. Отсутствие срабатываний не означает статистически доказанную стабильность.</p></details></div></section>`;
+    $('signalMode').value=OV_SIGNALS.mode;$('signalScope').value=OV_SIGNALS.scope;$('signalTone').value=OV_SIGNALS.tone;
+    $('signalToggle').onclick=()=>{OV_SIGNALS.collapsed=!OV_SIGNALS.collapsed;try{sessionStorage.setItem('alfakpd.signals.collapsed',OV_SIGNALS.collapsed?'1':'0');}catch(_){}renderOverviewSignals();};
+    for(const [id,key] of [['signalMode','mode'],['signalScope','scope'],['signalTone','tone']])$(id).onchange=e=>{OV_SIGNALS[key]=e.target.value;renderOverviewSignals();};
+    els('[data-signal-open]',$('ovFlags')).forEach(b=>b.onclick=()=>openOverviewSignal(+b.dataset.signalOpen,b.dataset.signalMetric));
+    els('[data-signal-dismiss]',$('ovFlags')).forEach(b=>b.onclick=()=>{OV_SIGNALS.dismissed.add(OV_SIGNALS.visible[+b.dataset.signalDismiss].id);try{sessionStorage.setItem('alfakpd.signals.dismissed',JSON.stringify([...OV_SIGNALS.dismissed].slice(-500)));}catch(_){}renderOverviewSignals();});
+    if($('signalRestore'))$('signalRestore').onclick=()=>{filtered.forEach(g=>OV_SIGNALS.dismissed.delete(g.id));try{sessionStorage.setItem('alfakpd.signals.dismissed',JSON.stringify([...OV_SIGNALS.dismissed]));}catch(_){}renderOverviewSignals();};
+  }
+  function activeSignalContext(){return SIGNAL_CONTEXT&&SIGNAL_CONTEXT.slice===signalSlice()?SIGNAL_CONTEXT:null;}
+  function signalDetailAggregates(){const c=activeSignalContext();if(!c)return null;return {a:C.agg(C.filterRows(D,{...S,...c.current})),p:{...C.agg(C.filterRows(D,{...S,...c.previous})),...c.previous}};}
+  function renderSignalContext(){
+    const host=$('signalContext');if(!host)return;
+    if(!SIGNAL_CONTEXT||!['dyn','table'].includes(S.view)){host.classList.add('hide');return;}
+    host.classList.remove('hide');const c=SIGNAL_CONTEXT,active=!!activeSignalContext();
+    host.innerHTML=`<div><b>${esc(c.group.direction)} · ${esc(c.group.source)} · ${esc(c.label)}</b><p class="sub">${active?'Сейчас: '+esc(signalPeriodText(c.current))+'; база: '+esc(signalPeriodText(c.previous))+'. На графике оба периода. KPI и таблица сравнивают именно эти окна.':'Срез изменён вручную. Показаны показатели текущих фильтров.'}</p></div><button class="btn" id="signalBack">Вернуться к уведомлениям</button>`;
+    $('signalBack').onclick=()=>{Object.assign(S,c.back);SIGNAL_CONTEXT=null;syncLevelUI();buildPeriods(true);syncFilters();render();$('ovFlags').scrollIntoView({behavior:'smooth',block:'start'});};
+  }
+  function openOverviewSignal(index,metricKey){
+    const group=OV_SIGNALS.visible[index],result=OV_SIGNALS.result;if(!group)return;
+    const dataIssue=group.issues.some(i=>['data','missing'].includes(i.kind));
+    const metric=group.metrics.find(m=>m.key===metricKey)||group.metrics.find(m=>m.tone==='bad')||group.metrics[0];
+    const back=JSON.parse(JSON.stringify(S));
+    S.view=dataIssue&&!metricKey?'table':'dyn';S.from=result.previous.from;S.to=result.current.to;S.dirs=[group.direction];S.srcs=group.sourceValues.slice();
+    SIGNAL_CONTEXT={back,group,current:{...result.current},previous:{...result.previous},label:dataIssue&&!metricKey?'Проверка данных':metric?metric.label:'Лиды и квал-лиды',slice:signalSlice()};
+    syncLevelUI();buildPeriods(true);syncFilters();render();
+    const target=S.view==='table'?'v-table':SIGNAL_TARGETS[metric?metric.key:'leads']||'d0';
+    const node=$(target);if(node){const card=node.closest('.card')||node;card.classList.add('signal-focus');card.setAttribute('tabindex','-1');card.focus({preventScroll:true});card.scrollIntoView({behavior:'smooth',block:'center'});}
+  }
+
   const flagsHtml = (fl) => fl.map(f =>
     `<div class="flag ${f.t}"><i></i><div><b>${f.h}</b><span>${f.s}</span></div></div>`).join('');
 
@@ -1445,7 +1554,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
         <p class="sub">Две линии: от всей базы и от базы без спама. Вторая — настоящее качество обработки.</p>
         <div class="ch"><canvas id="d2"></canvas></div></div>
       <div class="card"><h3>Сделки: создано и закрыто</h3>
-        <p class="sub">Столбцы — созданные (это потенциал, не деньги), линия — успешно закрытые.</p>
+        <p class="sub">Столбцы — созданные и проигранные, линия — успешно закрытые. Закрытия могут относиться к сделкам прошлых периодов.</p>
         <div class="ch"><canvas id="d3"></canvas></div></div>
       <div class="card"><h3>Доля спама в лидах</h3>
         <p class="sub">Там, где столбец высокий, CPL и конверсия за период недостоверны.</p>
@@ -1456,12 +1565,12 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
       <div class="card"><h3>CAC · стоимость привлечения клиента</h3>
         <p class="sub">Расход ÷ успешные сделки. Пропуски — периоды, где закрытых сделок в таблице нет.</p>
         <div class="ch"><canvas id="d7"></canvas></div></div>`;
-    const a = C.agg(rows), p = C.previousWindow(D, S), s = C.series(D, S);
+    const comparison=signalDetailAggregates(),a = comparison?comparison.a:C.agg(rows), p = comparison?comparison.p:C.previousWindow(D, S), s = C.series(D, S);
     const L = s.map(x => x.label);
 
     $('dynKpi').innerHTML = [
-      kpi({ label: 'Периодов в срезе', display: fmtN(s.length), value: null, prev: null,
-            sub: C.periodLabel(S.from, S.level) + ' → ' + C.periodLabel(S.to, S.level) }),
+      kpi({ label: 'Периодов в срезе', display: fmtN(comparison?C.series(D,{...S,...activeSignalContext().current}).length:s.length), value: null, prev: null,
+            sub: comparison?signalPeriodText(activeSignalContext().current):C.periodLabel(S.from, S.level) + ' → ' + C.periodLabel(S.to, S.level) }),
       kpi({ label: 'Расход', display: fmtBig(a.spend), value: a.spend, prev: p && p.spend, lower: true }),
       kpi({ label: 'Квал-лиды', display: fmtN(a.kl), value: a.kl, prev: p && p.kl, acc: true }),
       kpi({ label: 'CPQL', display: fmtM(a.cpql), value: a.cpql, prev: p && p.cpql, lower: true, acc: true }),
@@ -1510,6 +1619,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
 
     draw('d3', { data: { labels: L, datasets: [
       Object.assign(bars('Создано сделок', s.map(x => x.deals_created), 'rgba(168,168,179,.35)'), { type: 'bar', order: 2 }),
+      Object.assign(bars('Проиграно сделок', s.map(x => x.deals_lost), 'rgba(244,83,79,.65)'), { type: 'bar', order: 2 }),
       Object.assign(line('Успешно закрыто', s.map(x => x.deals_won), COL.acc), { type: 'line', order: 1 })] },
       options: opts({ plugins: { tooltip: tip(fmtN) } }) });
 
@@ -1522,7 +1632,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
       ['Расход', 'spend', fmtM, 1], ['Лиды', 'leads', fmtN, 0], ['Спам', 'spam', fmtN, 1],
       ['Квал-лиды', 'kl', fmtN, 0], ['CPL', 'cpl', fmtM, 1], ['CPL без спама', 'cplClean', fmtM, 1],
       ['CPQL', 'cpql', fmtM, 1], ['CR в квал', 'cr', (v) => fmtP(v), 0],
-      ['Создано сделок', 'deals_created', fmtN, 0], ['Успешных сделок', 'deals_won', fmtN, 0],
+      ['Создано сделок', 'deals_created', fmtN, 0], ['Успешных сделок', 'deals_won', fmtN, 0], ['Проигранных сделок', 'deals_lost', fmtN, 1],
       ['CAC', 'cac', fmtM, 1], ['Выручка (успешные)', 'revenue_won', fmtBig, 0]
     ];
     table('dynTable', [
@@ -3863,7 +3973,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
   function dims() {
     const rs = S.level === 'weekly' ? D.weekly : D.monthly;
     const d = new Set(), s = new Set(), p = new Set();
-    rs.forEach(r => { if (r.dir) d.add(r.dir); if (r.src) s.add(r.src); if (r.page) p.add(r.page); });
+    rs.forEach(r => { if (r.dir) d.add(r.dir); s.add(r.src || '—'); if (r.page) p.add(r.page); });
     const srt = (x) => [...x].sort((a, b) => a.localeCompare(b, 'ru'));
     return { dir: srt(d), src: srt(s), page: srt(p) };
   }
@@ -3933,6 +4043,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     });
     const fn = VIEWS[S.view];
     if (fn) fn();
+    renderSignalContext();
     /* Полотна уже в живой раскладке — только теперь у них есть размеры.
        Без этого график, созданный в скрытой карточке, остаётся пустым. */
     requestAnimationFrame(resizeAll);
@@ -4098,7 +4209,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
                      pfRows, pfTotals, pfDirs, pfPeriodList, pfPlannedPeriods,
                      pfNewPeriod, pfSplitMonth, pfParsePaste, pfApplyPaste, pfParseNum,
                      mondayOf, weeksOfMonth, plansSave, plansLoad, PLANS_KEY, PLANS_KEY_V1,
-                     gsCheck, gsApply, GS, GS_CODE, notesRefreshCache, openNotesModal, NOTES_CACHE: () => NOTES_CACHE, DATA_SYNC, autoRefreshData, validateRemoteData, notesRequest, NOTE_DOCUMENTS, MI, parseMeeting, meetingPeriod, meetingMonday, meetingVocabulary, archiveVisibleRows, saveMeetingImport, openMeetingImport, closeMeetingImport, notesDelete, normalizeNotePeriod, normalizeDashboardNote, noteScopeKey, notesPointMatches, NA, renderNotesPage,
+                     gsCheck, gsApply, GS, GS_CODE, notesRefreshCache, openNotesModal, NOTES_CACHE: () => NOTES_CACHE, DATA_SYNC, autoRefreshData, validateRemoteData, OV_SIGNALS, openOverviewSignal, renderOverviewSignals, SIGNAL_CONTEXT:()=>SIGNAL_CONTEXT, notesRequest, NOTE_DOCUMENTS, MI, parseMeeting, meetingPeriod, meetingMonday, meetingVocabulary, archiveVisibleRows, saveMeetingImport, openMeetingImport, closeMeetingImport, notesDelete, normalizeNotePeriod, normalizeDashboardNote, noteScopeKey, notesPointMatches, NA, renderNotesPage,
                      wsLoad, wsExport, wsAlign, wsPhraseList, renderWS, wsTest,
                      wsPoints, wsRestore, wsRegLoad, wsRegRender, wsRegFlatten, wsRegDesc,
                      wsRegSummary, wsRegOpenDrop, WS, WS_KEY, WS_API, WS_REG_API, WS_GAP };
