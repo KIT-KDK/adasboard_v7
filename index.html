@@ -722,7 +722,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
       </div>
       <div class="notes-editor">
         <h4 id="notesEditorTitle">Новая заметка</h4>
-        <textarea id="notesText" rows="4" maxlength="10000" placeholder="Контекст, причина изменения, договорённости, гипотезы или следующие действия…"></textarea>
+        <textarea id="notesText" rows="4" placeholder="Контекст, причина изменения, договорённости, гипотезы или следующие действия…"></textarea>
         <div class="notes-editor-foot">
           <span class="sub">Дата создания фиксируется автоматически.</span>
           <div class="notes-actions">
@@ -2540,7 +2540,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
   // Запрос к Apps Script через обычный fetch.
   // POST с Content-Type: text/plain не вызывает CORS-preflight,
   // а JSON-ответ ContentService браузер читает напрямую.
-  async function notesRequest(payload) {
+  async function notesWireRequest(payload) {
     if (!S.gsUrl) {
       try { S.gsUrl = (localStorage.getItem('alfakpd.gsurl.v1') || '').trim(); } catch (e) {}
     }
@@ -2581,6 +2581,110 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     if (Array.isArray(result.notes)) result.notes = result.notes.map(normalizeDashboardNote);
     if (result.note) result.note = normalizeDashboardNote(result.note);
     return result;
+  }
+
+
+  // Logical notes may be arbitrarily long. The existing Apps Script accepts
+  // 10k per physical row; encode a versioned document into smaller rows and
+  // publish its manifest last. Readers never display an incomplete version.
+  const NOTE_DOCUMENTS=new Map();
+  function storageKind(n){return noteJson(n.snapshotJson).kind;}
+  function unpackNoteDocuments(raw){
+    const decoded=raw.filter(n=>!/^notes-storage-/.test(storageKind(n)||'')),index=new Map();
+    for(const marker of raw.filter(n=>storageKind(n)==='notes-storage-manifest')){
+      const meta=noteJson(marker.text);
+      if(meta.format!=='alfakpd-notes-document-v1'||!Number.isInteger(meta.parts)||meta.parts<1)throw new Error('Повреждено описание сохранённой планёрки.');
+      const chunks=raw.filter(n=>{const s=noteJson(n.snapshotJson);return s.kind==='notes-storage-part'&&s.bundleId===meta.bundleId&&s.version===meta.version;});
+      const pieces=[];
+      for(let i=0;i<meta.parts;i++){
+        const candidates=chunks.filter(n=>noteJson(n.snapshotJson).index===i);
+        if(!candidates.length)throw new Error('Планёрка загружена не полностью: отсутствует часть '+(i+1)+'. Обновите заметки.');
+        const values=candidates.map(n=>JSON.parse(n.text));
+        if(values.some(v=>typeof v!=='string'||v!==values[0]))throw new Error('Несовпадение частей планёрки.');
+        pieces.push(values[0]);
+      }
+      const text=pieces.join('');
+      if(text.length!==meta.chars||meetingHash(text)!==meta.hash)throw new Error('Проверка целостности планёрки не пройдена. Обновите заметки.');
+      const items=JSON.parse(text);
+      if(!Array.isArray(items)||items.some(n=>!n.id||typeof n.text!=='string'))throw new Error('Некорректный формат планёрки.');
+      const doc={marker,meta,notes:items.map(normalizeDashboardNote),raw};
+      for(const note of doc.notes){decoded.push(note);index.set(note.id,doc);}
+    }
+    NOTE_DOCUMENTS.clear();for(const [id,doc] of index)NOTE_DOCUMENTS.set(id,doc);
+    return decoded;
+  }
+  async function readNoteDocuments(){const result=await notesWireRequest({action:'list'});return {raw:result.notes||[],notes:unpackNoteDocuments(result.notes||[])};}
+  function noteStoragePieces(text){
+    const chunks=[];let offset=0;
+    while(offset<text.length){let end=Math.min(text.length,offset+7000);while(JSON.stringify(text.slice(offset,end)).length>8000)end=offset+Math.max(1,Math.floor((end-offset)*.8));chunks.push(JSON.stringify(text.slice(offset,end)));offset=end;}
+    return chunks;
+  }
+  async function storeNoteDocument(bundleId,notes,progress){
+    const {raw}=await readNoteDocuments(),text=JSON.stringify(notes),hash=meetingHash(text),version=hash+'-'+text.length;
+    const pieces=noteStoragePieces(text),sample=notes[0];
+    let marker=raw.find(n=>storageKind(n)==='notes-storage-manifest'&&noteJson(n.snapshotJson).bundleId===bundleId);
+    const meta={format:'alfakpd-notes-document-v1',bundleId,version,parts:pieces.length,chars:text.length,hash};
+    const base={period:sample.period,level:sample.level,chartId:'notes-storage',chartTitle:sample.chartTitle||'Планёрка',seriesLabel:'Хранилище планёрки',value:null,filters:{}};
+    for(let i=0;i<pieces.length;i++){
+      const exists=raw.find(n=>{const s=noteJson(n.snapshotJson);return s.kind==='notes-storage-part'&&s.bundleId===bundleId&&s.version===version&&s.index===i&&n.text===pieces[i];});
+      if(!exists)await notesWireRequest({action:'create',note:{...base,text:pieces[i],snapshot:{kind:'notes-storage-part',bundleId,version,index:i}}});
+      if(progress)progress(i+1,pieces.length);
+    }
+    // Snapshot columns are immutable in the deployed API. The manifest's text
+    // contains the current version and can be atomically replaced by update.
+    if(marker)await notesWireRequest({action:'update',note:{id:marker.id,text:JSON.stringify(meta)}});
+    else{const r=await notesWireRequest({action:'create',note:{...base,text:JSON.stringify(meta),snapshot:{kind:'notes-storage-manifest',bundleId}}});marker=r.note;}
+    // Confirm from Sheets, including a full length/hash check, before success.
+    const confirmed=await readNoteDocuments();
+    if(!confirmed.notes.some(n=>n.id===sample.id))throw new Error('Не удалось подтвердить сохранение планёрки.');
+    // Old immutable versions remain hidden until a subsequent successful edit.
+    // Cleanup is best effort; a failed cleanup cannot invalidate the new version.
+    for(const old of raw.filter(n=>{const s=noteJson(n.snapshotJson);return s.kind==='notes-storage-part'&&s.bundleId===bundleId&&s.version!==version;})){
+      try{await notesWireRequest({action:'delete',id:old.id});}catch(_){break;}
+    }
+    return confirmed.notes.filter(n=>notes.some(item=>item.id===n.id));
+  }
+  async function notesRequest(payload){
+    if(payload.action==='list')return {notes:(await readNoteDocuments()).notes};
+    const id=payload.id||(payload.note&&payload.note.id),doc=NOTE_DOCUMENTS.get(id);
+    if(doc&&payload.action==='update'){
+      const items=doc.notes.map(n=>n.id===id?{...n,text:payload.note.text,updatedAt:new Date().toISOString()}:n);
+      const saved=await storeNoteDocument(doc.meta.bundleId,items);return {note:saved.find(n=>n.id===id)};
+    }
+    if(doc&&payload.action==='delete'){
+      const target=doc.notes.find(n=>n.id===id);
+      if(isMeeting(target)||doc.notes.length===1){
+        // Removing the manifest hides the whole document at once. Chunk rows
+        // are internal storage only and are never shown as user notes.
+        await notesWireRequest({action:'delete',id:doc.marker.id});
+        for(const row of doc.raw.filter(n=>storageKind(n)==='notes-storage-part'&&noteJson(n.snapshotJson).bundleId===doc.meta.bundleId))await notesWireRequest({action:'delete',id:row.id});
+        for(const n of doc.notes)NOTE_DOCUMENTS.delete(n.id);
+      }else await storeNoteDocument(doc.meta.bundleId,doc.notes.filter(n=>n.id!==id));
+      return {deleted:true};
+    }
+    if(payload.action==='create'&&String(payload.note.text||'').length>8000){
+      const input=payload.note,id='long-note-'+Date.now()+'-'+Math.random().toString(36).slice(2),now=new Date().toISOString();
+      const note={...input,id,createdAt:now,updatedAt:'',snapshotJson:JSON.stringify(input.snapshot||{}),filterJson:JSON.stringify(input.filters||{})};delete note.snapshot;delete note.filters;
+      return {note:(await storeNoteDocument(id,[note]))[0]};
+    }
+    return notesWireRequest(payload);
+  }
+  async function saveMeetingDocument(included,title){
+    const now=new Date().toISOString(),rootId='meetingdoc-'+MI.id;
+    const existing=NOTES_CACHE.find(n=>n.id===rootId),createdAt=existing?existing.createdAt:now;
+    const root={id:rootId,text:MI.text,period:MI.period,level:MI.level,chartId:'meeting',chartTitle:title,seriesLabel:'Планёрка',value:null,createdAt,updatedAt:'',filterJson:JSON.stringify({from:MI.period,to:MI.period,directions:[],sources:[],pages:[]}),snapshotJson:JSON.stringify({kind:'meeting',importId:MI.id,itemKey:'original',meetingDate:MI.date,keywords:['Планёрка'],plannedParts:included.length})};
+    const items=[root];
+    included.forEach((r,i)=>{
+      const period=MI.level==='weekly'?meetingMonday(r.period):r.period,dirs=r.dirs||(r.dir?[r.dir]:[]),srcs=r.srcs||(r.src?[r.src]:[]);
+      const itemKey='part-'+i+'-'+meetingHash(JSON.stringify([r.text,period,dirs,srcs]));
+      items.push({id:rootId+':'+itemKey,text:r.text,period,level:MI.level,chartId:'meeting-fragment',chartTitle:title,seriesLabel:r.metrics.length===1?r.metrics[0]:'Договорённость',value:null,createdAt,updatedAt:'',filterJson:JSON.stringify({from:period,to:period,directions:dirs,sources:srcs,pages:[]}),snapshotJson:JSON.stringify({kind:'meeting-fragment',importId:MI.id,itemKey,parentNoteId:rootId,meetingDate:MI.date,keywords:[...new Set(r.keywords.split(',').map(x=>x.trim()).filter(Boolean))],metrics:r.metrics})});
+    });
+    // Keep retries byte-identical so already-written chunks can be reused.
+    if(!MI.documentDraft)MI.documentDraft=items;
+    await storeNoteDocument(MI.id,MI.documentDraft,(i,total)=>{MI.saved=i;MI.status='Сохраняю планёрку целиком: '+i+' / '+total+' частей';if($('miStatus'))$('miStatus').textContent=MI.status;});
+    await notesRefreshCache(false);MI.rootId=rootId;MI.done=true;MI.status='Сохранено в Google Sheets: '+fmtN(MI.text.length)+' символов и '+included.length+' пунктов.';
+    Object.assign(NA,{level:MI.level,period:MI.level+'|'+MI.period,from:'',to:'',dir:'',src:'',page:'',metric:'',keyword:'',q:'',kind:'all',group:'period'});
+    if(S.view==='notes')renderNotesPage();toast('Планёрка сохранена целиком в Google Sheets.');
   }
 
 
@@ -2652,7 +2756,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     const children=isMeeting(note)?NOTES_CACHE.filter(n=>isMeetingPart(n)&&meetingSnapshot(n).parentNoteId===id):[];
     if(!confirm(children.length?'Удалить полный текст планёрки и '+children.length+' связанных пунктов? Действие нельзя отменить.':'Удалить эту заметку? Действие нельзя отменить.'))return;
     try{
-      for(const row of children.concat([note])){await notesRequest({action:'delete',id:row.id});NOTES_CACHE=NOTES_CACHE.filter(n=>n.id!==row.id);}
+      for(const row of (NOTE_DOCUMENTS.has(id)?[note]:children.concat([note]))){await notesRequest({action:'delete',id:row.id});NOTES_CACHE=NOTES_CACHE.filter(n=>n.id!==row.id);}
       if(NOTE_EDIT_ID===id)notesCancelEdit();await notesRefreshCache(true);renderNotesList();if(S.view==='notes')renderNotesPage();toast('Заметка'+(children.length?' и связанные пункты':'')+' удалена из Google Таблицы.');
     }catch(err){await notesRefreshCache(true);renderNotesList();if(S.view==='notes')renderNotesPage();toast('Не удалось завершить удаление: '+err.message,true);}
   }
@@ -2706,10 +2810,10 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
   function hasWords(text,term){const a=wordText(text),b=wordText(term);return !!b&&(' '+a+' ').includes(' '+b+' ');}
   function meetingVocabulary(){
     const rows=[...(D.weekly||[]),...(D.monthly||[])],unique=k=>[...new Set(rows.map(r=>r[k]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
-    const dirs=unique('dir'),srcs=unique('src');
+    const dirs=unique('dir'),srcs=[...new Set([...unique('src'),'Запчасти.рф','Афиша','Атомо'])];
     const aliases={
-      directions:{'Техника':['технике','техники','спецтехника','tehnikacn'],'Запчасти':['запчастей','запчастям'],'Логистика':['логистике','логистики'],'ИЗКР':['из китая в россию','изкитаявроссию'],'СОБР':['бетонные заводы','бетонный завод'],'BAW':['бау']},
-      sources:{'Авито':['avito'],'Яндекс Директ':['директ','yandex direct','яндекс директ'],'SEO':['сео','органический поиск'],'Дром':['drom'],'2 ГИС':['2гис','2gis'],'Telegram':['телеграм','телеграмм']}
+      directions:{'Техника':['технике','техники','спецтехника','tehnikacn'],'Запчасти':['запчастей','запчастям','запчастях','запчастью','запчасть'],'Логистика':['логистике','логистики'],'ИЗКР':['из китая в россию','изкитаявроссию'],'СОБР':['бетонные заводы','бетонный завод'],'BAW':['бау','баф','бафы','бафам','бафов','бафами','бафе','бафа']},
+      sources:{'Авито':['avito'],'Яндекс Директ':['директ','yandex direct','яндекс директ'],'SEO':['сео','органический поиск'],'Дром':['drom','дроме','дрома','дрому'],'2 ГИС':['2гис','2gis'],'Telegram':['телеграм','телеграмм'],'Пульсцен':['пульс цен','пульс ценам'],'Промпортал':['промпортале','промпортала'],'Экскаватор':['экскаваторная','экскаваторной'],'Запчасти.рф':['запчасти рф']}
     };
     function detect(text,values,map){
       let hits=values.filter(v=>hasWords(text,v));
@@ -2721,9 +2825,13 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
       }
       return [...new Set(hits)];
     }
-    return {dirs,srcs,detectDirs:t=>detect(t,dirs,aliases.directions),detectSrcs:t=>detect(t,srcs,aliases.sources)};
+    return {dirs,srcs,detectDirs:t=>{
+      let hits=detect(t,dirs,aliases.directions);const text=wordText(t);
+      if(/(?:собр (?:по |для )?запчаст|запчаст[а-я]* (?:для |по )?собр)/.test(text)&&dirs.includes('СОБР Запчасти'))hits=hits.filter(x=>!['СОБР','Запчасти'].includes(x)).concat('СОБР Запчасти');
+      return [...new Set(hits)];
+    },detectSrcs:t=>detect(t,srcs,aliases.sources)};
   }
-  const MEETING_METRICS=[['CAC',['cac','сас','стоимость привлечения']],['CPQL',['cpql','стоимость квал лида']],['CPL',['cpl','стоимость лида']],['Расход',['расход','расходы','бюджет','бюджета']],['Квал-лиды',['квал','квалы','квал лиды','квалифицированные лиды']],['Лиды',['лиды','лидов','лидам']],['Выигранные сделки',['выигранные сделки','успешные сделки','продажи']],['Конверсия',['конверсия','конверсии','cr']],['Выручка',['выручка','выручки']],['Спам',['спам','спама']]];
+  const MEETING_METRICS=[['CAC',['cac','сас','стоимость привлечения']],['CPQL',['cpql','стоимость квал лида']],['CPL',['cpl','стоимость лида']],['Расход',['расход','расходы','бюджет','бюджета','расходов','расходам','затраты','затрат']],['Квал-лиды',['квал','квалы','квал лиды','квалифицированные лиды','квалифицированных лидов','квалифицированным','квалифицированными']],['Лиды',['лиды','лидов','лидам']],['Выигранные сделки',['выигранные сделки','успешные сделки','продажи']],['Конверсия',['конверсия','конверсии','cr']],['Выручка',['выручка','выручки']],['Спам',['спам','спама']]];
   function meetingKeywords(text,dirs,srcs){
     const metrics=MEETING_METRICS.filter(([,a])=>a.some(x=>hasWords(text,x))).map(([k])=>k);
     const other=[['Гипотеза',['гипотеза','гипотезу','тест','тестируем','протестировать']],['Задача',['сделать','договорились','запустить','подготовить']],['Срок',['до','дедлайн','срок']],['Ответственный',['ответственный','отвечает']]].filter(([,a])=>a.some(x=>hasWords(text,x))).map(([k])=>k);
@@ -2732,8 +2840,8 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
   function validISODate(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+'T00:00:00Z');return Number.isFinite(+d)&&d.toISOString().slice(0,10)===s;}
   function meetingMonday(s){if(!validISODate(s))return '';const d=new Date(s+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.toISOString().slice(0,10);}
   function meetingPeriod(text,level,fallback){
-    // Due dates belong to tasks; they must not silently change the report period.
-    text=String(text).replace(/(?:до|к|дедлайн|срок(?:ом)?)\s+(?:20\d{2}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}(?:\.20\d{2})?)/gi,'');
+    // Deadlines and product model numbers are not report periods.
+    text=String(text).replace(/\*\*/g,'').replace(/(?:до|к|дедлайн|срок(?:ом)?)\s*[:—-]?\s*(?:20\d{2}-\d{2}-\d{2}|\d{1,2}(?:[–—-]\d{1,2})?\.\d{1,2}(?:\.20\d{2})?|\d{1,2}(?:[–—-]\d{1,2})?\s+[а-яё]+(?:\s+20\d{2}(?:\s+года)?)?)/gi,'').replace(/\b[A-Z]+\d[^\s,;]*/g,'');
     let match=String(text).match(/\b(20\d{2})-(0[1-9]|1[0-2])(?:-(0[1-9]|[12]\d|3[01]))?\b/),date='';
     if(match){if(match[3])date=match[1]+'-'+match[2]+'-'+match[3];else if(level==='monthly')return {period:match[1]+'-'+match[2],explicit:true};else return {period:fallback,warning:'В тексте указан месяц: уточните неделю.'};}
     if(!date){match=String(text).match(/\b(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])(?:\.(20\d{2}))?\b/);if(match)date=(match[3]||String(fallback).slice(0,4))+'-'+match[2].padStart(2,'0')+'-'+match[1].padStart(2,'0');}
@@ -2749,20 +2857,20 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     const vocab=meetingVocabulary(),rows=[];let context={dirs:[],srcs:[],period},buffer=[];
     function flush(){if(!buffer.length)return;const body=buffer.join('\n').trim();buffer=[];if(!body)return;
       const directDirs=vocab.detectDirs(body),directSrcs=vocab.detectSrcs(body);
-      const dirs=directDirs.length?directDirs:context.dirs,srcs=directSrcs.length?directSrcs:(directDirs.length?[]:context.srcs);
+      const dirs=directDirs.length?directDirs:context.dirs,srcs=directSrcs.length?directSrcs:context.srcs;
       const when=meetingPeriod(body,level,context.period),warnings=[];
-      if(dirs.length>1)warnings.push('Несколько направлений — выберите одно или разделите пункт.');
-      if(srcs.length>1)warnings.push('Несколько источников — выберите один или разделите пункт.');
+      if(dirs.length>1)warnings.push('Несколько направлений: пункт будет виден в каждом из них.');
+      if(srcs.length>1)warnings.push('Несколько источников: пункт будет виден в каждом из них.');
       if(when.warning)warnings.push(when.warning);
       const kw=meetingKeywords(body,dirs,srcs);
-      rows.push({text:body,dir:dirs.length===1?dirs[0]:'',src:srcs.length===1?srcs[0]:'',level,period:when.period,keywords:kw.keywords.join(', '),metrics:kw.metrics,warning:warnings.join(' '),reviewed:!warnings.length,include:true});
+      rows.push({text:body,dirs:dirs.slice(),srcs:srcs.slice(),dir:dirs.length===1?dirs[0]:'',src:srcs.length===1?srcs[0]:'',level,period:when.period,keywords:kw.keywords.join(', '),metrics:kw.metrics,warning:warnings.join(' '),periodWarning:when.warning||'',reviewed:!when.warning,include:true});
     }
     for(const raw of String(text).split(/\r?\n/)){
       const line=raw.trim();if(!line){flush();continue;}
       const clean=line.replace(/^\s*(?:#{1,6}\s*|[-*•]\s*)/,'').replace(/\*\*/g,'').trim();
       const dirs=vocab.detectDirs(clean),srcs=vocab.detectSrcs(clean),when=meetingPeriod(clean,level,context.period);
-      const heading=clean.length<110&&(/[:：]$/.test(clean)||/^#{1,6}\s/.test(line)||/^\*\*[^*]+\*\*:?$/.test(line));
-      if(heading){flush();context={dirs:dirs,srcs:srcs,period:when.explicit?when.period:context.period};if(!dirs.length&&!srcs.length&&!when.explicit&&!/общ|итог|планёр|планер|задач|следующ|договорён/i.test(clean))buffer.push(line);continue;}
+      const heading=/^#{1,6}\s/.test(line)||(clean.length<110&&(/[:：]$/.test(clean)||/^\*\*[^*.!?]+\*\*:?$/.test(line)));
+      if(heading){flush();context={dirs:dirs,srcs:srcs,period:when.explicit?when.period:period};continue;}
       if(/^\s*(?:[-*•]|\d+[.)])\s+/.test(line))flush();
       buffer.push(line);
     }
@@ -2791,51 +2899,55 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     const groups=new Map();rows.forEach(n=>{const key=archiveGroupKey(n);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(n);});
     return [...groups].map(([key,items])=>'<section class="archive-group"><h3 class="archive-group-title">'+esc(key)+' <span>'+items.length+'</span></h3>'+items.map(n=>{
       const snap=meetingSnapshot(n),source=meetingSource(n),dirs=noteDimensionValues(n,'directions'),srcs=noteDimensionValues(n,'sources');
-      return `<article class="card archive-entry"><div class="notes-head"><div><h3>${esc(C.periodLabel(n.period,n.level))} · ${n.level==='weekly'?'Недельный':'Месячный'} отчёт</h3><p class="sub">${isMeeting(n)?'Полный текст планёрки':isMeetingPart(n)?'Пункт планёрки':'Заметка к графику'} · ${esc(n.chartTitle)} · <b>${esc(n.seriesLabel)}</b>${snap.meetingDate?' · встреча '+esc(snap.meetingDate):''}</p></div><button class="btn" data-archive-open="${esc(n.id)}">Открыть / изменить</button></div><div class="meeting-tags">${[...dirs,...srcs,...noteKeywords(n)].filter((v,i,a)=>a.indexOf(v)===i).map(k=>'<span>'+esc(k)+'</span>').join('')}</div><div class="note-entry-text">${esc(n.text)}</div>${source?'<details class="meeting-source"><summary>Полный текст этой планёрки</summary><div class="note-entry-text">'+esc(source.text)+'</div></details>':''}<p class="sub" style="margin-top:12px">${esc(noteFilterLabel(n))}</p><p class="sub">Создана: ${esc(noteDate(n.createdAt))}${n.updatedAt?' · Изменена: '+esc(noteDate(n.updatedAt)):''}</p></article>`;
+      return `<article class="card archive-entry"><div class="notes-head"><div><h3>${esc(C.periodLabel(n.period,n.level))} · ${n.level==='weekly'?'Недельный':'Месячный'} отчёт</h3><p class="sub">${isMeeting(n)?'Полный текст планёрки':isMeetingPart(n)?'Пункт планёрки':'Заметка к графику'} · ${esc(n.chartTitle)} · <b>${esc(n.seriesLabel)}</b>${snap.meetingDate?' · встреча '+esc(snap.meetingDate):''}</p></div><button class="btn" data-archive-open="${esc(n.id)}">Открыть / изменить</button></div><div class="meeting-tags">${[...dirs,...srcs,...noteKeywords(n)].filter((v,i,a)=>a.indexOf(v)===i).map(k=>'<span>'+esc(k)+'</span>').join('')}</div><div class="note-entry-text">${esc(n.text)}</div>${source?'<details class="meeting-source" data-meeting-source="'+esc(source.id)+'"><summary>Полный текст этой планёрки</summary><div class="note-entry-text"></div></details>':''}<p class="sub" style="margin-top:12px">${esc(noteFilterLabel(n))}</p><p class="sub">Создана: ${esc(noteDate(n.createdAt))}${n.updatedAt?' · Изменена: '+esc(noteDate(n.updatedAt)):''}</p></article>`;
     }).join('')+'</section>').join('');
   }
 
   function openMeetingImport(){
     if(MI.busy)return;
-    if(MI.done){Object.assign(MI,{text:'',title:'',rows:[],parsed:false,id:'',rootId:'',saved:0,status:'',error:'',done:false});}
+    if(MI.done){Object.assign(MI,{text:'',title:'',rows:[],parsed:false,id:'',rootId:'',saved:0,status:'',error:'',done:false,documentDraft:null,previewPage:0,onlyReview:false});}
     if(!MI.date)MI.date=clientToday();
     if(!MI.period){MI.level=S.level;MI.period=S.to||(MI.level==='monthly'?MI.date.slice(0,7):meetingMonday(MI.date));}
     MI.open=true;renderMeetingImport();$('meetingModal').classList.remove('hide');
   }
   function closeMeetingImport(){if(MI.busy){toast('Дождитесь завершения записи пунктов.');return;}MI.open=false;$('meetingModal').classList.add('hide');}
-  function importFieldOptions(values,selected){return '<option value="">Общее / все</option>'+values.map(v=>'<option value="'+esc(v)+'"'+(v===selected?' selected':'')+'>'+esc(v)+'</option>').join('');}
+  function importFieldOptions(values,selected,multiple=[]){return (multiple.length>1?'<option value="__multiple__" selected>'+esc(multiple.join(', '))+'</option>':'')+'<option value="">Общее / все</option>'+values.map(v=>'<option value="'+esc(v)+'"'+(v===selected?' selected':'')+'>'+esc(v)+'</option>').join('');}
   function renderMeetingImport(){
     const locked=MI.busy||MI.saved>0,disabled=locked?' disabled':'',vocab=meetingVocabulary();
     $('meetingBody').innerHTML=`<div class="notes-head"><div><h3 id="meetingTitle">Планёрка: полный текст и отдельные пункты</h3><p class="sub">Вставьте выжимку своего ИИ-агента. Полный текст сохранится за выбранный период, пункты — с отдельными направлениями, источниками и ключевыми словами.</p></div><button class="ico" id="miClose" aria-label="Закрыть импорт"${MI.busy?' disabled':''}>✕</button></div>
       <div class="archive-filters"><label class="fld"><span class="lbl">Название</span><input id="miTitle" maxlength="200" placeholder="Планёрка отдела маркетинга" value="${esc(MI.title)}"${disabled}></label><label class="fld"><span class="lbl">Дата планёрки</span><input id="miDate" type="date" value="${esc(MI.date)}"${disabled}></label><label class="fld"><span class="lbl">Разрез отчёта</span><select id="miLevel"${disabled}><option value="monthly">Месячный</option><option value="weekly">Недельный</option></select></label><label class="fld"><span class="lbl">${MI.level==='monthly'?'Месяц отчёта':'Дата в неделе отчёта'}</span><input id="miPeriod" type="${MI.level==='monthly'?'month':'date'}" value="${esc(MI.period)}"${disabled}></label></div>
-      <p class="sub" style="margin-top:12px">Дата встречи и период показателей могут отличаться. Даты и месяцы, явно указанные в тексте, будут предложены в разборе; для остальных пунктов используется выбранный период. Неделя начинается в понедельник.</p>
-      <label class="lbl" for="miText">Полный текст выжимки</label><textarea id="miText" class="meeting-text" rows="9" maxlength="10000" placeholder="Техника:\n- Авито: протестировать новые объявления, проверить CAC.\n\nЗапчасти:\n- Дром: увеличить бюджет в ноябре.\n\nОбщие итоги:\n- Согласовать план следующей встречи."${disabled}>${esc(MI.text)}</textarea>
-      <div class="meeting-import-toolbar"><span class="sub" id="miCount">${MI.text.length} / 10 000 символов</span><label><input id="miDistribute" type="checkbox"${MI.distribute?' checked':''}${disabled}> Создать отдельные пункты по тексту</label><button class="btn" id="miParse"${disabled}>Разобрать текст</button></div>
-      <p class="sub">Распознавание по названиям из отчётов и ключевым словам: например «Техника», «Авито / Avito», «Директ», CAC, CPL. Если в пункте несколько направлений или периодов, проверьте назначение. Разделяйте разные договорённости пустой строкой или маркером списка.</p>
+      <p class="sub" style="margin-top:12px">Дата встречи и период показателей могут отличаться. По умолчанию все пункты относятся к выбранному периоду отчёта. При необходимости включите уточнение периодов по тексту; спорные даты нужно проверить. Неделя начинается в понедельник.</p>
+      <label class="lbl" for="miText">Полный текст выжимки</label><textarea id="miText" class="meeting-text" rows="9" placeholder="Техника:\n- Авито: протестировать новые объявления, проверить CAC.\n\nЗапчасти:\n- Дром: увеличить бюджет в ноябре.\n\nОбщие итоги:\n- Согласовать план следующей встречи."${disabled}>${esc(MI.text)}</textarea>
+      <div class="meeting-import-toolbar"><label class="btn">Загрузить .txt / .md<input id="miFile" type="file" accept=".txt,.md,text/plain,text/markdown" style="display:none"${disabled}></label><span class="sub" id="miCount">${fmtN(MI.text.length)} символов · без ограничения длины</span><label><input id="miDistribute" type="checkbox"${MI.distribute?' checked':''}${disabled}> Создать отдельные пункты по тексту</label><button class="btn" id="miParse"${disabled}>Разобрать текст</button></div>
+      <label class="sub"><input id="miUseTextPeriods" type="checkbox"${MI.useTextPeriods?' checked':''}${disabled}> Уточнять периоды пунктов по датам в тексте</label><p class="sub">Распознавание по названиям из отчётов и ключевым словам: например «Техника», «Авито / Avito», «Директ», CAC, CPL. Если в пункте несколько направлений или периодов, проверьте назначение. Разделяйте разные договорённости пустой строкой или маркером списка.</p>
       <div id="miPreview">${MI.parsed?meetingPreviewHtml(vocab):'<div class="notes-empty">Нажмите «Разобрать текст». До нажатия «Сохранить» ничего не записывается.</div>'}</div>
       <div class="meeting-import-footer"><div role="status" aria-live="polite" class="sub${MI.error?' import-error':''}" id="miStatus">${esc(MI.error||MI.status)}</div><button class="btn solid" id="miSave"${MI.busy||!MI.parsed||MI.done?' disabled':''}>${MI.busy?'Сохраняю…':MI.saved?'Продолжить сохранение':'Сохранить планёрку'}</button></div>`;
     $('miLevel').value=MI.level;$('miClose').onclick=closeMeetingImport;
-    const invalidate=()=>{MI.parsed=false;MI.error='';$('miPreview').innerHTML='<div class="notes-empty">Текст или настройки изменились. Нажмите «Разобрать текст» заново.</div>';$('miSave').disabled=true;};
-    $('miText').oninput=()=>{MI.text=$('miText').value;$('miCount').textContent=MI.text.length+' / 10 000 символов';invalidate();};
-    $('miTitle').oninput=()=>{MI.title=$('miTitle').value;};
+    const invalidate=()=>{MI.parsed=false;MI.documentDraft=null;MI.error='';$('miPreview').innerHTML='<div class="notes-empty">Текст или настройки изменились. Нажмите «Разобрать текст» заново.</div>';$('miSave').disabled=true;};
+    $('miText').oninput=()=>{MI.text=$('miText').value;$('miCount').textContent=fmtN(MI.text.length)+' символов · без ограничения длины';invalidate();};
+    $('miFile').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{const text=await file.text();if(MI.busy||MI.saved)return;MI.text=text;$('miText').value=text;$('miCount').textContent=fmtN(text.length)+' символов · без ограничения длины';invalidate();}catch(err){MI.error='Не удалось прочитать файл: '+err.message;renderMeetingImport();}};
+    $('miTitle').oninput=()=>{MI.title=$('miTitle').value;MI.documentDraft=null;};
     $('miDate').onchange=()=>{MI.date=$('miDate').value;invalidate();};
     $('miPeriod').onchange=()=>{MI.period=$('miPeriod').value;invalidate();};
     $('miLevel').onchange=()=>{MI.level=$('miLevel').value;MI.period=MI.level==='monthly'?MI.period.slice(0,7):meetingMonday(MI.period.length===7?MI.period+'-01':MI.period);MI.parsed=false;renderMeetingImport();};
+    $('miUseTextPeriods').onchange=()=>{MI.useTextPeriods=$('miUseTextPeriods').checked;invalidate();};
     $('miDistribute').onchange=()=>{MI.distribute=$('miDistribute').checked;invalidate();};
     $('miParse').onclick=()=>{
       MI.text=$('miText').value;MI.title=$('miTitle').value;MI.date=$('miDate').value;MI.period=$('miPeriod').value;MI.error='';
-      if(!MI.text.trim()||MI.text.length>10000){MI.error='Вставьте текст выжимки: от 1 до 10 000 символов.';renderMeetingImport();return;}
+      if(!MI.text.trim()){MI.error='Вставьте текст выжимки.';renderMeetingImport();return;}
       if(!validISODate(MI.date)||!meetingValidPeriod(MI.period,MI.level)){MI.error='Укажите дату планёрки и корректный период отчёта.';renderMeetingImport();return;}
       if(MI.level==='weekly')MI.period=meetingMonday(MI.period);
-      MI.rows=MI.distribute?parseMeeting(MI.text,MI.level,MI.period):[];
-      if(MI.rows.length>30){MI.error='Получилось больше 30 пунктов. Сохраните только полный текст или разделите выжимку на несколько встреч.';MI.parsed=false;renderMeetingImport();return;}
+      MI.previewPage=0;MI.onlyReview=false;MI.rows=MI.distribute?parseMeeting(MI.text,MI.level,MI.period):[];if(!MI.useTextPeriods)MI.rows.forEach(r=>{r.suggestedPeriod=r.period;r.period=MI.period;r.warning=r.warning.replace(r.periodWarning,'').trim();r.reviewed=true;});
       MI.parsed=true;MI.status='Полный текст будет сохранён целиком. Проверьте назначение пунктов ниже.';renderMeetingImport();
     };
+    if($('miOnlyReview'))$('miOnlyReview').onchange=e=>{MI.onlyReview=e.target.checked;MI.previewPage=0;renderMeetingImport();};
+    if($('miPrev'))$('miPrev').onclick=()=>{MI.previewPage--;renderMeetingImport();};
+    if($('miNext'))$('miNext').onclick=()=>{MI.previewPage++;renderMeetingImport();};
     els('[data-mi-row]', $('miPreview')).forEach(node=>{
       const row=MI.rows[+node.dataset.miRow];
       node.querySelector('[data-mi-text]').oninput=e=>{row.text=e.target.value;};
-      node.querySelector('[data-mi-dir]').onchange=e=>{row.dir=e.target.value;};
-      node.querySelector('[data-mi-src]').onchange=e=>{row.src=e.target.value;};
+      node.querySelector('[data-mi-dir]').onchange=e=>{if(e.target.value!=='__multiple__'){row.dir=e.target.value;row.dirs=row.dir?[row.dir]:[];}};
+      node.querySelector('[data-mi-src]').onchange=e=>{if(e.target.value!=='__multiple__'){row.src=e.target.value;row.srcs=row.src?[row.src]:[];}};
       node.querySelector('[data-mi-period]').onchange=e=>{row.period=e.target.value;};
       node.querySelector('[data-mi-keywords]').oninput=e=>{row.keywords=e.target.value;};
       node.querySelector('[data-mi-include]').onchange=e=>{row.include=e.target.checked;};
@@ -2846,12 +2958,14 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
   function meetingValidPeriod(period,level){return level==='weekly'?validISODate(period):/^\d{4}-(0[1-9]|1[0-2])$/.test(period);}
   function meetingPreviewHtml(vocab){
     const disabled=MI.busy||MI.saved>0?' disabled':'';
-    return `<div class="note"><b>Исходный текст:</b> ${esc(C.periodLabel(MI.period,MI.level))}, встреча ${esc(MI.date)}. ${MI.distribute?'Отдельных пунктов: '+MI.rows.length+'.':'Сохранение без распределения.'} Без фильтров по направлению и источнику журнал покажет полный текст.</div>`+MI.rows.map((r,i)=>`<article class="meeting-preview-row" data-mi-row="${i}"><div class="notes-head"><h4>Пункт ${i+1}</h4><label><input type="checkbox" data-mi-include${r.include?' checked':''}${disabled}> Сохранить пункт</label></div><textarea rows="3" data-mi-text maxlength="10000" aria-label="Текст пункта ${i+1}"${disabled}>${esc(r.text)}</textarea><div class="archive-filters"><label class="fld"><span class="lbl">Направление</span><select data-mi-dir${disabled}>${importFieldOptions(vocab.dirs,r.dir)}</select></label><label class="fld"><span class="lbl">Источник</span><select data-mi-src${disabled}>${importFieldOptions(vocab.srcs,r.src)}</select></label><label class="fld"><span class="lbl">Период пункта</span><input data-mi-period type="${MI.level==='monthly'?'month':'date'}" value="${esc(r.period)}"${disabled}></label><label class="fld"><span class="lbl">Ключевые слова через запятую</span><input data-mi-keywords value="${esc(r.keywords)}" maxlength="300"${disabled}></label></div>${r.warning?'<div class="note warn">'+esc(r.warning)+' <label><input type="checkbox" data-mi-reviewed'+(r.reviewed?' checked':'')+disabled+'> Назначение проверено</label></div>':''}</article>`).join('');
+    const visible=MI.rows.map((r,i)=>({r,i})).filter(({r})=>!MI.onlyReview||!r.reviewed);const pages=Math.max(1,Math.ceil(visible.length/20));MI.previewPage=Math.min(MI.previewPage||0,pages-1);
+    const paging='<div class="meeting-import-toolbar"><label><input id="miOnlyReview" type="checkbox"'+(MI.onlyReview?' checked':'')+'> Только требуют проверки ('+MI.rows.filter(r=>!r.reviewed).length+')</label><span>Пункты: '+visible.length+' · страница '+(MI.previewPage+1)+' / '+pages+'</span><button class="btn" id="miPrev"'+(MI.previewPage===0?' disabled':'')+'>Назад</button><button class="btn" id="miNext"'+(MI.previewPage+1>=pages?' disabled':'')+'>Далее</button></div>';
+    return `<div class="note"><b>Исходный текст:</b> ${esc(C.periodLabel(MI.period,MI.level))}, встреча ${esc(MI.date)}. ${MI.distribute?'Отдельных пунктов: '+MI.rows.length+'.':'Сохранение без распределения.'} Без фильтров по направлению и источнику журнал покажет полный текст.</div>`+paging+visible.slice(MI.previewPage*20,(MI.previewPage+1)*20).map(({r,i})=>`<article class="meeting-preview-row" data-mi-row="${i}"><div class="notes-head"><h4>Пункт ${i+1}</h4><label><input type="checkbox" data-mi-include${r.include?' checked':''}${disabled}> Сохранить пункт</label></div><textarea rows="3" data-mi-text aria-label="Текст пункта ${i+1}"${disabled}>${esc(r.text)}</textarea><div class="archive-filters"><label class="fld"><span class="lbl">Направление</span><select data-mi-dir${disabled}>${importFieldOptions(vocab.dirs,r.dir,r.dirs)}</select></label><label class="fld"><span class="lbl">Источник</span><select data-mi-src${disabled}>${importFieldOptions(vocab.srcs,r.src,r.srcs)}</select></label><label class="fld"><span class="lbl">Период пункта</span><input data-mi-period type="${MI.level==='monthly'?'month':'date'}" value="${esc(r.period)}"${disabled}></label><label class="fld"><span class="lbl">Ключевые слова через запятую</span><input data-mi-keywords value="${esc(r.keywords)}" maxlength="300"${disabled}></label></div>${r.warning?'<div class="note warn">'+esc(r.warning)+' <label><input type="checkbox" data-mi-reviewed'+(r.reviewed?' checked':'')+disabled+'> Назначение проверено</label></div>':''}</article>`).join('');
   }
   async function saveMeetingImport(){
     if(MI.busy||MI.done||!MI.parsed)return;
     if(!NOTES_ACCESS){MI.error='Подключите заметки кодом доступа.';renderMeetingImport();return;}
-    if(!MI.text.trim()||MI.text.length>10000){MI.error='Полный текст должен содержать от 1 до 10 000 символов.';renderMeetingImport();return;}
+    if(!MI.text.trim()){MI.error='Вставьте полный текст планёрки.';renderMeetingImport();return;}
     const included=MI.rows.filter(r=>r.include);
     if(included.some(r=>!r.text.trim()||!meetingValidPeriod(r.period,MI.level)||!r.reviewed)){MI.error='Проверьте текст, периоды и отмеченные спорные назначения включённых пунктов.';renderMeetingImport();return;}
     MI.busy=true;MI.error='';MI.status='Проверяю сохранённые записи…';renderMeetingImport();
@@ -2862,6 +2976,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
       if(!MI.id)MI.id='meeting-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);
       const upsert=n=>{NOTES_CACHE=NOTES_CACHE.filter(x=>x.id!==n.id).concat([n]);};
       const title=MI.title.trim()||'Планёрка отдела маркетинга · '+MI.date;
+      if(MI.text.length>8000||included.length>30){await saveMeetingDocument(included,title);return;}
       let root=NOTES_CACHE.find(n=>isMeeting(n)&&meetingSnapshot(n).importId===MI.id);
       if(!root){
         const result=await notesRequest({action:'create',note:{text:MI.text,period:MI.period,level:MI.level,chartId:'meeting',chartTitle:title,seriesLabel:'Планёрка',value:null,filters:{from:MI.period,to:MI.period,directions:[],sources:[],pages:[]},snapshot:{kind:'meeting',importId:MI.id,itemKey:'original',meetingDate:MI.date,keywords:['Планёрка'],plannedParts:included.length}}});
@@ -2871,11 +2986,11 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
       MI.rootId=root.id;MI.saved=1;MI.status='Полный текст сохранён. Пункты: 0 / '+included.length;renderMeetingImport();
       for(let index=0;index<included.length;index++){
         const r=included[index],period=MI.level==='weekly'?meetingMonday(r.period):r.period;
-        const itemKey='part-'+meetingHash(JSON.stringify([r.text,period,r.dir,r.src]));
+        const itemKey='part-'+meetingHash(JSON.stringify([r.text,period,r.dirs||r.dir,r.srcs||r.src]));
         const exists=NOTES_CACHE.find(n=>{const s=meetingSnapshot(n);return s.importId===MI.id&&s.itemKey===itemKey;});
         if(!exists){
           const keywords=[...new Set(r.keywords.split(',').map(x=>x.trim()).filter(Boolean))].slice(0,16);
-          const result=await notesRequest({action:'create',note:{text:r.text,period,level:MI.level,chartId:'meeting-fragment',chartTitle:title,seriesLabel:r.metrics.length===1?r.metrics[0]:'Договорённость',value:null,filters:{from:period,to:period,directions:r.dir?[r.dir]:[],sources:r.src?[r.src]:[],pages:[]},snapshot:{kind:'meeting-fragment',importId:MI.id,itemKey,parentNoteId:root.id,meetingDate:MI.date,keywords,metrics:r.metrics}}});
+          const result=await notesRequest({action:'create',note:{text:r.text,period,level:MI.level,chartId:'meeting-fragment',chartTitle:title,seriesLabel:r.metrics.length===1?r.metrics[0]:'Договорённость',value:null,filters:{from:period,to:period,directions:r.dirs|| (r.dir?[r.dir]:[]),sources:r.srcs|| (r.src?[r.src]:[]),pages:[]},snapshot:{kind:'meeting-fragment',importId:MI.id,itemKey,parentNoteId:root.id,meetingDate:MI.date,keywords,metrics:r.metrics}}});
           if(!result.note||!result.note.id)throw new Error('Сервис не подтвердил запись пункта '+(index+1)+'.');upsert(result.note);
         }
         MI.saved=index+2;MI.status='Полный текст сохранён. Пункты: '+(index+1)+' / '+included.length;renderMeetingImport();
@@ -2918,7 +3033,8 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     Object.entries(map).forEach(([id,k])=>$(id).onchange=()=>{NA[k]=$(id).value;if(k==='level')NA.period='';if(NA.from&&NA.to&&NA.from>NA.to){if(k==='from')NA.to=NA.from;else NA.from=NA.to;}renderNotesPage();});
     $('naSearch').onclick=()=>{NA.q=$('naQ').value;renderNotesPage();};$('naQ').onkeydown=e=>{if(e.key==='Enter')$('naSearch').click();};
     $('naReset').onclick=()=>{Object.assign(NA,{level:'all',period:'',from:'',to:'',dir:'',src:'',page:'',metric:'',keyword:'',q:'',kind:'all',group:'period',sort:'period'});renderNotesPage();};
-    $('naImport').onclick=openMeetingImport;$('naRefresh').onclick=archiveRefresh;
+    $('naImport').onclick=openMeetingImport;
+    els('details[data-meeting-source]', $('naResults')).forEach(node=>{node.ontoggle=()=>{if(node.open){const source=NOTES_CACHE.find(n=>n.id===node.dataset.meetingSource);node.querySelector('.note-entry-text').textContent=source?source.text:'Исходный текст не найден.';}};});$('naRefresh').onclick=archiveRefresh;
     els('[data-archive-open]',host).forEach(b=>b.onclick=()=>{const n=NOTES_CACHE.find(n=>n.id===b.dataset.archiveOpen);if(n)openNotesModal(archivePoint(n));});
   }
 
@@ -3982,7 +4098,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
                      pfRows, pfTotals, pfDirs, pfPeriodList, pfPlannedPeriods,
                      pfNewPeriod, pfSplitMonth, pfParsePaste, pfApplyPaste, pfParseNum,
                      mondayOf, weeksOfMonth, plansSave, plansLoad, PLANS_KEY, PLANS_KEY_V1,
-                     gsCheck, gsApply, GS, GS_CODE, notesRefreshCache, openNotesModal, NOTES_CACHE: () => NOTES_CACHE, DATA_SYNC, autoRefreshData, validateRemoteData, MI, parseMeeting, meetingPeriod, meetingMonday, meetingVocabulary, archiveVisibleRows, saveMeetingImport, openMeetingImport, closeMeetingImport, notesDelete, normalizeNotePeriod, normalizeDashboardNote, noteScopeKey, notesPointMatches, NA, renderNotesPage,
+                     gsCheck, gsApply, GS, GS_CODE, notesRefreshCache, openNotesModal, NOTES_CACHE: () => NOTES_CACHE, DATA_SYNC, autoRefreshData, validateRemoteData, notesRequest, NOTE_DOCUMENTS, MI, parseMeeting, meetingPeriod, meetingMonday, meetingVocabulary, archiveVisibleRows, saveMeetingImport, openMeetingImport, closeMeetingImport, notesDelete, normalizeNotePeriod, normalizeDashboardNote, noteScopeKey, notesPointMatches, NA, renderNotesPage,
                      wsLoad, wsExport, wsAlign, wsPhraseList, renderWS, wsTest,
                      wsPoints, wsRestore, wsRegLoad, wsRegRender, wsRegFlatten, wsRegDesc,
                      wsRegSummary, wsRegOpenDrop, WS, WS_KEY, WS_API, WS_REG_API, WS_GAP };
