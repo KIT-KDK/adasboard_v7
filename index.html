@@ -63,6 +63,17 @@ select:focus,input:focus{outline:none;border-color:var(--acc)}
 .chip:hover{border-color:var(--mid);color:var(--fg)}
 .chip[aria-pressed="true"]{background:var(--acc);border-color:var(--acc);color:#0E0E0F;font-weight:600}
 .chip.sm{padding:5px 11px;font-size:11.5px}
+/* Приглушённая доступность данных; выбор отмечен галочкой и плотной заливкой. */
+.chip[data-available="true"]{--filter-rgb:223,255,75}
+.chip[data-available="false"]{--filter-rgb:244,83,79}
+.chip[data-available]{background:rgba(var(--filter-rgb),.09);border-color:rgba(var(--filter-rgb),.5);color:var(--mid)}
+.chip[data-available]:hover{background:rgba(var(--filter-rgb),.16);border-color:rgba(var(--filter-rgb),.65);color:var(--fg)}
+.chip[data-available][aria-pressed="true"]{background:rgba(var(--filter-rgb),.28);border-color:rgba(var(--filter-rgb),.6);color:var(--fg);box-shadow:inset 0 0 0 1px rgba(var(--filter-rgb),.35)}
+.chip[data-available][aria-pressed="true"]:before{content:'✓ ';font-weight:700}
+.filter-key{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--dim)}
+.filter-key .has-data:before,.filter-key .no-data:before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px}
+.filter-key .has-data:before{background:rgba(223,255,75,.55)}
+.filter-key .no-data:before{background:rgba(244,83,79,.55)}
 .btn{padding:9px 15px;border:1px solid var(--line2);border-radius:var(--r-sm);font-size:13px;
   font-weight:600;color:var(--mid);transition:.15s}
 .btn:hover{border-color:var(--acc);color:var(--acc)}
@@ -449,6 +460,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
       <summary>Направления · источники · страницы</summary>
       <div class="more-body">
         <div class="fld"><span class="lbl">Направления · <span id="cntDir">все</span></span><div class="chips" id="fDir"></div></div>
+        <p class="filter-key" id="filterKey"><span class="has-data">Есть показатели</span><span class="no-data">Нет показателей в текущем срезе</span><span>✓ — выбран фильтр</span></p>
         <div class="fld"><span class="lbl">Источники · <span id="cntSrc">все</span></span><div class="chips" id="fSrc"></div></div>
         <div class="fld"><span class="lbl">Страницы · <span id="cntPage">все</span></span><div class="chips" id="fPage"></div></div>
       </div>
@@ -2339,6 +2351,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     if (streak >= 2) fl.unshift({ t: 'bad', h: 'План по квал-лидам не выполнен ' + streak + ' периодов подряд',
       s: 'Это уже не разовый провал, а уровень плана или уровень трафика. Смотрите историю выполнения выше.' });
     $('pfFlags').innerHTML = fl.length ? flagsHtml(fl.slice(0, 8)) : '';
+    if (S.view === 'pf') syncFilterActivity();
   }
 
   /** Копирование плана из другого периода — чтобы не вбивать заново. */
@@ -3989,12 +4002,53 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
   /* ============================================================
      ФИЛЬТРЫ
      ============================================================ */
+  const FILTER_METRICS = ['spend','leads','kl','inwork','spam','badlead','existing',
+    'deals_created','pipeline','deals_lost','revenue_lost','deals_won','revenue_won'];
+  const SOURCE_ORDER = ['яндексдирект','яндексдиректколяс','авито','дром','перехват',
+    'seo','пульсцен','промпортал','сатом','фис','экскаватор'];
+  function filterSourceRank(value) {
+    let key = String(value).toLowerCase().replace(/[^a-zа-яё0-9]/g, '');
+    if (key === 'яндекдиректколяс') key = 'яндексдиректколяс';
+    const rank = SOURCE_ORDER.indexOf(key);
+    return rank < 0 ? SOURCE_ORDER.length : rank;
+  }
+  function filterPageRank(value) {
+    const text = String(value).trim().split(/[\s(]/)[0];
+    let url;
+    try { url = new URL(/^https?:\/\//i.test(text) ? text : 'https://' + text); }
+    catch (e) { return 9; }
+    const host = url.hostname.toLowerCase().replace(/^www\./, '');
+    const domains = ['tehnikacn.ru','alfakpd.com','rpbada.com'];
+    const rank = domains.findIndex(d => host === d || host.endsWith('.' + d));
+    if (rank >= 0) return rank * 2 + (host === domains[rank] && url.pathname === '/' && !url.search ? 0 : 1);
+    return /(^|[.-])(?:auto)?baw/.test(host) ? 6 : 9;
+  }
+  /** Для каждой грани учитываем остальные фильтры, исключая её собственный выбор. */
+  function syncFilterActivity() {
+    const state = S.view === 'pf' && S.pfPeriod
+      ? { ...S, level: pfLvl(), from: S.pfPeriod, to: S.pfPeriod, dirs: [] } : S;
+    for (const [host, key, field] of [['fSrc','srcs','src'],['fPage','pages','page']]) {
+      const active = new Set();
+      C.filterRows(D, { ...state, [key]: [] }).forEach(r => {
+        if (FILTER_METRICS.some(k => r[k] != null && Number.isFinite(Number(r[k])) && Number(r[k]) !== 0))
+          active.add(field === 'src' ? r.src || '—' : r.page);
+      });
+      els('#' + host + ' .chip').forEach(b => {
+        const available = active.has(b.dataset.v);
+        b.dataset.available = String(available);
+        b.title = available ? 'Есть ненулевые показатели в текущем периоде и остальных фильтрах'
+                            : 'Нет ненулевых показателей в текущем периоде и остальных фильтрах';
+        b.setAttribute('aria-description', b.title);
+      });
+    }
+  }
   function dims() {
     const rs = S.level === 'weekly' ? D.weekly : D.monthly;
     const d = new Set(), s = new Set(), p = new Set();
     rs.forEach(r => { if (r.dir) d.add(r.dir); s.add(r.src || '—'); if (r.page) p.add(r.page); });
     const srt = (x) => [...x].sort((a, b) => a.localeCompare(b, 'ru'));
-    return { dir: srt(d), src: srt(s), page: srt(p) };
+    return { dir: srt(d), src: srt(s).sort((a, b) => filterSourceRank(a) - filterSourceRank(b)),
+      page: srt(p).sort((a, b) => filterPageRank(a) - filterPageRank(b)) };
   }
   function chipRow(host, key, items) {
     $(host).innerHTML = items.map(v =>
@@ -4020,6 +4074,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     chipRow('fSrc', 'srcs', dm.src);
     chipRow('fPage', 'pages', dm.page);
     syncCount();
+    syncFilterActivity();
   }
   function buildPeriods(keep) {
     const ps = C.periodList(D, S.level);
@@ -4062,6 +4117,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     });
     const fn = VIEWS[S.view];
     if (fn) fn();
+    if (S.view !== 'pf') syncFilterActivity();
     renderSignalContext();
     /* Полотна уже в живой раскладке — только теперь у них есть размеры.
        Без этого график, созданный в скрытой карточке, остаётся пустым. */
