@@ -1870,9 +1870,17 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
 
   const PLAN_KEYS = ['kl_plan', 'leads_plan', 'spend_plan', 'revenue_plan'];
 
+  /* Только «План-факт»: подразделения СОБР используют общий план.
+     Исходные строки и группировки остальных разделов не изменяются. */
+  function pfDirKey(dir) {
+    const name = String(dir || '').trim().replace(/[\s_\u2010-\u2015-]+/g, ' ');
+    return /^собр(?: (?:оборудование|запчасти))?$/i.test(name) ? 'СОБР' : dir;
+  }
+
   /** План периода = база из выгрузки, поверх которой ручные правки. */
   function planFor(per, dir, lvl) {
     lvl = lvl || pfLvl();
+    dir = pfDirKey(dir);
     const base = (baseOf(lvl)[per] || {})[dir] || {};
     /* Месячный уровень: у старой сборки план лежал ещё и в plan_fact —
        он остаётся источником, если файла планов на этот месяц нет. */
@@ -1892,6 +1900,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
   }
   function planSet(per, dir, key, val, lvl) {
     lvl = lvl || pfLvl();
+    dir = pfDirKey(dir);
     const M = manOf(lvl);
     M[per] = M[per] || {};
     M[per][dir] = M[per][dir] || {};
@@ -1919,8 +1928,9 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
   /** Факт по направлению за период — ровно тем же ядром, что весь дэшборд. */
   function factFor(per, dir, lvl) {
     lvl = lvl || pfLvl();
+    const key = pfDirKey(dir);
     return C.agg(C.filterRows(D, { level: lvl, from: per, to: per,
-      dirs: [dir], srcs: S.srcs, pages: S.pages }));
+      dirs: [], srcs: S.srcs, pages: S.pages }).filter(r => pfDirKey(r.dir) === key));
   }
 
   function pfDirs(per, lvl) {
@@ -1929,7 +1939,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     const dirsFact = factRows.map(r => r.dir).filter(Boolean);
     const dirsPlan = Object.keys((baseOf(lvl)[per] || {})).concat(Object.keys((manOf(lvl)[per] || {})));
     const legacy = lvl === 'monthly' ? (D.plan_fact[per] || []).map(r => r.dir) : [];
-    return [...new Set(dirsFact.concat(dirsPlan, legacy))].filter(Boolean)
+    return [...new Set(dirsFact.concat(dirsPlan, legacy).map(pfDirKey))].filter(Boolean)
       .sort((a, b) => a.localeCompare(b, 'ru'));
   }
 
@@ -1938,7 +1948,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     lvl = lvl || pfLvl();
     return pfDirs(per, lvl).map(d => {
       const p = planFor(per, d, lvl), f = factFor(per, d, lvl);
-      const r = { dir: d, manual: p.manual,
+      const r = { dir: d === 'СОБР' ? 'Собр' : d, manual: p.manual,
         kl_plan: p.kl_plan, kl_fact: f.kl,
         leads_plan: p.leads_plan, leads_fact: f.leads,
         spend_plan: p.spend_plan, spend_fact: f.spend,
@@ -2218,7 +2228,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
         <span class="mono" style="color:${col};font-size:12px">${(v * 100).toFixed(0)}%</span></div>`;
     };
     const cols = [
-      { t: 'Направление', v: r => esc(r.dir) + (r.manual ? ' <span style="color:var(--acc)">•</span>' : ''), sortVal: r => r.dir },
+      { t: 'Направление', v: r => (r.dir === 'Собр' ? '<span title="Общий план Собр; факт включает СОБР, СОБР Оборудование и СОБР Запчасти">Собр</span>' : esc(r.dir)) + (r.manual ? ' <span style="color:var(--acc)">•</span>' : ''), sortVal: r => r.dir },
       { t: 'Квал план', num: 1, v: r => inp(r, 'kl_plan', 'any'), sortVal: r => r.kl_plan },
       { t: 'Квал факт', num: 1, v: r => fmtN(r.kl_fact), sortVal: r => r.kl_fact },
       { t: 'Выполнение квал', num: 1, v: r => bar(r.kl_pct), sortVal: r => r.kl_pct },
@@ -2342,7 +2352,7 @@ canvas[data-notes-enabled="true"]{cursor:crosshair}
     renderPF();
   }
   function pfAddDir(name) {
-    const d = String(name || '').trim();
+    const d = pfDirKey(String(name || '').trim());
     if (!d) return;
     const M = manOf(pfLvl());
     M[S.pfPeriod] = M[S.pfPeriod] || {};
