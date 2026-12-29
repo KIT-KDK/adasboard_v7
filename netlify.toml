@@ -1,0 +1,6 @@
+[build]
+  command = "mkdir -p wordstat-public wordstat-functions && cp wordstat.mjs wordstat-functions/wordstat.mjs && printf 'Wordstat API' > wordstat-public/index.html"
+  publish = "wordstat-public"
+
+[functions]
+  directory = "wordstat-functions"
