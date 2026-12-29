@@ -166,6 +166,9 @@ function doPost(e) {
       : (e && e.postData ? e.postData.contents : '{}');
     request = JSON.parse(raw || '{}');
     var requestId = String(request.requestId || '');
+    if (request.action === 'wordstat.regions' || request.action === 'wordstat.dynamics') {
+      return out(wordstatRequest_(request));
+    }
     requireNotesAccess_(request.token);
 
     var result;
@@ -199,6 +202,87 @@ function doPost(e) {
       error: String(err && err.message ? err.message : err)
     });
   }
+}
+
+// Вордстат: токен провайдера хранится только в свойствах скрипта.
+function wordstatRequest_(request) {
+  var properties = PropertiesService.getScriptProperties();
+  var token = (properties.getProperty('WORDSTAT_API_TOKEN') || '').trim();
+  var accessKey = (properties.getProperty('WORDSTAT_ACCESS_KEY') || '').trim();
+  var response = { channel: 'alfakpd-wordstat', ok: false };
+  function fail(code, message) {
+    response.code = code;
+    response.error = message;
+    return response;
+  }
+  if (!token || accessKey.length < 24 || token === accessKey) {
+    return fail('SETUP', 'Задайте WORDSTAT_API_TOKEN и отдельный WORDSTAT_ACCESS_KEY (от 24 символов) в свойствах Apps Script.');
+  }
+  if (typeof request.accessKey !== 'string' || request.accessKey !== accessKey) {
+    return fail('ACCESS', 'Проверьте код доступа к Вордстату в «Обзоре».');
+  }
+
+  var regionsOnly = request.action === 'wordstat.regions';
+  var options = {
+    method: regionsOnly ? 'get' : 'post',
+    headers: { authorization: token },
+    muteHttpExceptions: true,
+    followRedirects: false
+  };
+  if (!regionsOnly) {
+    var body = request.query || {};
+    var periods = ['PERIOD_DAILY', 'PERIOD_WEEKLY', 'PERIOD_MONTHLY'];
+    var timestamp = /^\d{4}-\d{2}-\d{2}T00:00:00Z$/;
+    if (typeof body.phrase !== 'string' || !body.phrase.trim() ||
+        periods.indexOf(body.period) < 0 ||
+        !timestamp.test(body.fromDate) || !timestamp.test(body.toDate) ||
+        body.fromDate > body.toDate) {
+      return fail('QUERY', 'Проверьте фразу, даты и период отчёта.');
+    }
+    var payload = { phrase: body.phrase, period: body.period, fromDate: body.fromDate, toDate: body.toDate };
+    if (body.regions != null) {
+      if (!Array.isArray(body.regions) || !body.regions.every(function (id) {
+        return typeof id === 'string' && /^\d+$/.test(id);
+      })) return fail('QUERY', 'Коды регионов должны быть строками с числами.');
+      if (body.regions.length) payload.regions = body.regions;
+    }
+    options.contentType = 'application/json';
+    options.payload = JSON.stringify(payload);
+  }
+
+  // Общий счётчик обоих маршрутов для всех открытых дашбордов.
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(2000)) return fail('BUSY', 'Вордстат занят. Повторите запрос через несколько секунд.');
+  try {
+    var now = Date.now();
+    var starts = JSON.parse(properties.getProperty('WORDSTAT_REQUEST_TIMES') || '[]')
+      .filter(function (time) { return time > now - 60000; });
+    if (starts.length >= 60) return fail('RATE', 'Достигнут лимит Вордстата — 60 запросов в минуту. Повторите через минуту.');
+    starts.push(now);
+    properties.setProperty('WORDSTAT_REQUEST_TIMES', JSON.stringify(starts));
+  } finally {
+    lock.releaseLock();
+  }
+
+  var remote;
+  try {
+    remote = UrlFetchApp.fetch('https://api.join.su/wordstat/' + (regionsOnly ? 'regions' : 'dynamics'), options);
+  } catch (err) {
+    return fail('NETWORK', 'Apps Script не смог связаться с API Вордстата.');
+  }
+  var status = remote.getResponseCode();
+  if (status === 401 || status === 403) return fail('TOKEN', 'API отклонил токен. Проверьте WORDSTAT_API_TOKEN в свойствах скрипта.');
+  if (status === 429) return fail('RATE', 'Достигнут лимит Вордстата — 60 запросов в минуту. Повторите через минуту.');
+  var data;
+  try { data = JSON.parse(remote.getContentText()); } catch (err) {}
+  if (status < 200 || status >= 300) {
+    var message = status === 400 && data && typeof data.message === 'string'
+      ? ' ' + data.message.split(token).join('[скрыто]').slice(0, 240) : '';
+    return fail(status >= 500 ? 'NETWORK' : 'QUERY', 'API Вордстата вернул HTTP ' + status + '.' + message);
+  }
+  var rows = Array.isArray(data) ? data : data && data[regionsOnly ? 'regions' : 'results'];
+  if (!Array.isArray(rows)) return fail('RESPONSE', 'API Вордстата вернул ответ неожиданного формата.');
+  return { channel: 'alfakpd-wordstat', ok: true, data: rows };
 }
 
 /** Установите ключ в Project Settings → Script properties. */
